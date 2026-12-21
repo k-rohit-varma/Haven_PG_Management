@@ -32,16 +32,14 @@ export async function generateRentDues(now = new Date(), hostelIds = null) {
   const eligibleStays = await Stay.find({ ...scope, $or: [{ status: 'ACTIVE' }, { status: 'LEFT', leavingDate: { $type: 'date' } }] }).select('_id').lean();
   let created = 0;
   let skipped = 0;
-  for (const { _id } of eligibleStays) {
-    const result = await transaction(async (session) => {
+  const reconcileStay = (_id) => transaction(async (session) => {
       const stay = await Stay.findOne({ _id, $or: [{ status: 'ACTIVE' }, { status: 'LEFT', leavingDate: { $type: 'date' } }] }).session(session);
       if (!stay) return { inserted: 0, alreadyPresent: 0 };
       const lock = await Stay.updateOne({ _id: stay._id, status: stay.status, __v: stay.__v }, { $inc: { __v: 1 } }, { session });
       if (!lock.modifiedCount) throw new AppError(409, 'The stay changed during rent generation. Retry the job.', 'CONCURRENT_UPDATE');
       const anchor = dayInKolkata(stay.moveInDate);
       const leaving = stay.leavingDate ? dayInKolkata(stay.leavingDate) : null;
-      let inserted = 0;
-      let alreadyPresent = 0;
+      const dueOperations = [];
       for (let cycle = 0; cycle < 1200; cycle += 1) {
         const periodStartDay = dayAtOffset(anchor, cycle);
         const dueDay = dayAtOffset(anchor, cycle + 1);
@@ -53,34 +51,46 @@ export async function generateRentDues(now = new Date(), hostelIds = null) {
           billingPeriod: dueDay.slice(0, 7), periodStart: dateFromDay(periodStartDay), dueDate: dateFromDay(dueDay),
           amountDuePaise: term?.monthlyRentPaise || stay.agreedMonthlyRentPaise, amountSettledPaise: 0, status: 'UPCOMING',
         };
-        try {
-          const result = await RentDue.updateOne({ stayId: stay._id, billingPeriod: dueDay.slice(0, 7) }, { $setOnInsert: doc }, { upsert: true, session });
-          if (result.upsertedCount) inserted += 1;
-          else alreadyPresent += 1;
-        } catch (error) {
-          if (error.code !== 11000) throw error;
-          alreadyPresent += 1;
-        }
+        dueOperations.push({
+          updateOne: {
+            filter: { stayId: stay._id, billingPeriod: dueDay.slice(0, 7) },
+            update: { $setOnInsert: doc },
+            upsert: true,
+          },
+        });
         if (nextDueDay <= dueDay) break;
       }
-      return { inserted, alreadyPresent };
+      const result = dueOperations.length
+        ? await RentDue.bulkWrite(dueOperations, { session, ordered: false })
+        : { upsertedCount: 0 };
+      return { inserted: result.upsertedCount, alreadyPresent: dueOperations.length - result.upsertedCount };
     });
-    created += result.inserted || 0;
-    skipped += result.alreadyPresent || 0;
+  // Bound concurrency to keep database round trips overlapping without
+  // creating an unbounded number of simultaneous transactions.
+  const stayConcurrency = 8;
+  for (let offset = 0; offset < eligibleStays.length; offset += stayConcurrency) {
+    const results = await Promise.all(eligibleStays.slice(offset, offset + stayConcurrency).map(({ _id }) => reconcileStay(_id)));
+    for (const result of results) {
+      created += result.inserted || 0;
+      skipped += result.alreadyPresent || 0;
+    }
   }
   const pendingIds = await Payment.distinct('rentDueId', { ...scope, status: 'PENDING' });
   const pendingSet = new Set(pendingIds.map(String));
   const dues = await RentDue.find(scope).lean();
-  const updates = dues.map((due) => {
+  const updates = [];
+  for (const due of dues) {
     const balance = due.amountDuePaise - due.amountSettledPaise;
     let status;
     if (balance <= 0) status = due.lastPaymentPaidOn && dayInKolkata(due.lastPaymentPaidOn) > dayInKolkata(due.dueDate) ? 'PAID_LATE' : 'PAID';
     else if (pendingSet.has(String(due._id))) status = 'PAYMENT_PENDING';
     else if (due.amountSettledPaise > 0) status = 'PARTIALLY_PAID';
     else status = today > dayInKolkata(due.dueDate) ? 'OVERDUE' : 'UPCOMING';
-    return RentDue.updateOne({ _id: due._id, status: { $ne: status } }, { $set: { status } });
-  });
-  await Promise.all(updates);
+    if (due.status !== status) {
+      updates.push({ updateOne: { filter: { _id: due._id, status: due.status }, update: { $set: { status } } } });
+    }
+  }
+  if (updates.length) await RentDue.bulkWrite(updates, { ordered: false });
   return { checked: eligibleStays.length, created, skipped };
 }
 
