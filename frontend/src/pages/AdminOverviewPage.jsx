@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, BedDouble, Building2, CreditCard, Users, WalletCards } from 'lucide-react';
+import { Activity, BedDouble, Building2, CreditCard, Download, Users, WalletCards } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api.js';
 import Pagination from '../components/common/Pagination.jsx';
 
@@ -24,6 +24,8 @@ export default function AdminOverviewPage() {
   const [error, setError] = useState('');
   const [detailsError, setDetailsError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
   const requestSequence = useRef(0);
 
   useEffect(() => {
@@ -85,8 +87,29 @@ export default function AdminOverviewPage() {
   ];
   const selectedHostel = hostels.find((hostel) => hostel._id === selectedHostelId);
 
+  async function downloadDatabase() {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const response = await api.get('/admin/database-export', { responseType: 'blob' });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `pg-manager-database-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (requestError) {
+      setDownloadError(getErrorMessage(requestError));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   return <div className="feature-page admin-page admin-overview-page">
-    <div className="feature-heading"><div><span className="eyebrow">SYSTEM OVERVIEW</span><h1>Overview</h1><p>System totals and hostel-specific operations.</p></div><button className="button button-secondary" onClick={() => setRefreshKey((key) => key + 1)}>Refresh</button></div>
+    <div className="feature-heading"><div><span className="eyebrow">SYSTEM OVERVIEW</span><h1>Overview</h1><p>System totals and hostel-specific operations.</p></div><div className="admin-shortcuts"><button className="button button-secondary" onClick={() => setRefreshKey((key) => key + 1)}>Refresh</button><button className="button button-primary" onClick={downloadDatabase} disabled={downloading}><Download size={14} />{downloading ? 'Preparing download…' : 'Download database'}</button></div></div>
+    {downloadError && <div className="feature-error" role="alert">{downloadError}<button onClick={downloadDatabase}>Try again</button></div>}
     {error && <div className="feature-error" role="alert">{error}<button onClick={() => setRefreshKey((key) => key + 1)}>Try again</button></div>}
     <div className="stats-grid admin-stats">{stats.map(([label, value, Icon]) => <article className="stat-card" key={label}><div className="stat-top">{label}<span className="stat-icon lavender"><Icon size={17} /></span></div><div className="stat-value">{value}</div></article>)}</div>
     <div className="feature-toolbar"><label className="filter-select-label">Hostel<select aria-label="Choose hostel overview" value={selectedHostelId} onChange={(event) => { setSelectedHostelId(event.target.value); setOverduePage(1); setPaymentPage(1); }}><option value="">Choose a hostel</option>{hostels.map((hostel) => <option key={hostel._id} value={hostel._id}>{hostel.name} · {hostel.city}</option>)}</select></label>{selectedHostel && <span className="result-count">Showing data for {selectedHostel.name}</span>}</div>

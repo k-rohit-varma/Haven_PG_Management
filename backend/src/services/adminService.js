@@ -222,6 +222,31 @@ export async function getSystemSummary() {
   return { users: totalUsers, userRoles: { ADMIN: roles.ADMIN || 0, OWNER: roles.OWNER || 0, TENANT: roles.TENANT || 0 }, hostels, rooms, activeStays, availableRooms, vacantCapacity, sharingSummary: [...sharingSummary.values()].sort((a, b) => a.sharingType - b.sharingType), overdueDueCount: overdue.count, overduePaise: overdue.amountPaise };
 }
 
+export async function streamDatabaseExport(response) {
+  const database = mongoose.connection.db;
+  const collections = await database.listCollections({}, { nameOnly: true }).toArray();
+  const write = async (chunk) => {
+    if (response.write(chunk)) return;
+    await new Promise((resolve, reject) => {
+      response.once('drain', resolve);
+      response.once('close', () => reject(new Error('Client disconnected during database export.')));
+    });
+  };
+  await write(`{\"database\":${JSON.stringify(database.databaseName)},\"exportedAt\":${JSON.stringify(new Date().toISOString())},\"collections\":{`);
+  for (let index = 0; index < collections.length; index += 1) {
+    const { name } = collections[index];
+    await write(`${index ? ',' : ''}${JSON.stringify(name)}:[`);
+    let first = true;
+    for await (const document of database.collection(name).find({})) {
+      await write(`${first ? '' : ','}${JSON.stringify(document)}`);
+      first = false;
+    }
+    await write(']');
+  }
+  await write('}}');
+  response.end();
+}
+
 export async function restoreRecord(admin, entityType, entityId, reason, requestId = '') {
   if (!['USER', 'HOSTEL', 'ROOM'].includes(entityType)) throw new AppError(422, 'This record type cannot be restored through this workflow.', 'RESTORE_TYPE_NOT_ALLOWED');
   return transaction(async (session) => {

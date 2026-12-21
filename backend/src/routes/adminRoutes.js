@@ -8,6 +8,7 @@ import { adminHostelQuerySchema, adminRoomQuerySchema, adminStayParamsSchema, ad
 const router = Router();
 router.use(authenticate, authorize('ADMIN'));
 router.get('/summary', admin.summary);
+router.get('/database-export', admin.databaseExport);
 router.get('/users', validateAdmin(adminUserQuerySchema, 'query'), admin.users);
 router.post('/users/owners', validateAdmin(createOwnerSchema), admin.createOwner);
 router.patch('/users/:userId/password', validateAdmin(adminUserParamsSchema, 'params'), validateAdmin(ownerPasswordSchema), admin.ownerPassword);
