@@ -379,7 +379,7 @@ export async function getRoomDetails(user, roomId) {
   const occupantCount = occupancy?.occupancy || 0;
   const occupants = stays.filter((stay) => stay.tenantId).map((stay) => user.role === 'TENANT'
     ? { name: stay.tenantId.name }
-    : { name: stay.tenantId.name, email: stay.tenantId.email || '', phone: stay.tenantId.phone || '', moveInDate: stay.moveInDate, currentRentPaise: currentRentPaise(stay), securityDepositPaise: stay.securityDepositPaise });
+    : { tenantId: String(stay.tenantId._id), name: stay.tenantId.name, email: stay.tenantId.email || '', phone: stay.tenantId.phone || '', moveInDate: stay.moveInDate, currentRentPaise: currentRentPaise(stay), securityDepositPaise: stay.securityDepositPaise });
   return { room: { ...publicRoom(room, occupantCount), isActive: room.isActive }, hostel: publicHostel(hostel), occupants };
 }
 
