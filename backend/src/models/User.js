@@ -13,6 +13,15 @@ const userSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true },
   isDeleted: { type: Boolean, default: false, index: true },
   activeStayLockVersion: { type: Number, default: 0, select: false },
+  tenantDocument: { type: new mongoose.Schema({
+    publicId: { type: String, required: true },
+    resourceType: { type: String, enum: ['image', 'raw'], required: true },
+    filename: { type: String, required: true },
+    contentType: { type: String, required: true },
+    size: { type: Number, required: true },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+    uploadDate: { type: Date, required: true, default: Date.now },
+  }, { _id: false }), default: undefined, select: false },
 }, { timestamps: true, versionKey: false });
 
 userSchema.set('toJSON', {
