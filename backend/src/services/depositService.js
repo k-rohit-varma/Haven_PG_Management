@@ -49,7 +49,7 @@ export async function listDepositTransactions(user, stayId, query) {
     DepositTransaction.find({ stayId: stay._id }).sort({ transactionDate: -1, createdAt: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).populate('actorId', 'name').lean(),
     DepositTransaction.countDocuments({ stayId: stay._id }),
   ]);
-  return { items, pagination: { page: query.page, limit: query.limit, total, pages: Math.ceil(total / query.limit) } };
+  return { items, pagination: { page: query.page, limit: query.limit, total, pages: query.limit === 0 ? 1 : Math.ceil(total / query.limit) } };
 }
 
 export async function createDepositTransaction(user, stayId, input) {

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppError } from '../errors/AppError.js';
 
 const textList = z.array(z.string().trim().min(1).max(60)).max(30);
+const csvEnum = (values) => z.string().regex(/^[A-Z0-9_,]+$/).transform((value) => value.split(',')).pipe(z.array(z.enum(values)).max(30)).optional();
 const hostelFields = {
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(2000).default(''),
@@ -41,22 +42,22 @@ export const updateRoomSchema = z.object({
 }).strict().refine((value) => Object.keys(value).some((key) => key !== 'reason'), 'Provide at least one field to update.');
 
 export const listQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(10),
+  page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(0).max(100000).default(10),
   city: z.string().trim().max(100).optional(), search: z.string().trim().max(100).optional(),
-  active: z.enum(['true', 'false']).optional(),
+  active: z.string().regex(/^(true|false)(,(true|false))*$/).transform((value) => value.split(',')).optional(),
 }).strict();
 
 export const roomListQuerySchema = listQuerySchema.extend({
-  active: z.enum(['true', 'false']).optional(),
+  active: z.string().regex(/^(true|false)(,(true|false))*$/).transform((value) => value.split(',')).optional(),
   search: z.string().trim().max(30).optional(),
-  genderEligibility: z.enum(['ANY', 'MALE', 'FEMALE']).optional(),
-  sharingType: z.coerce.number().int().min(1).max(20).optional(),
+  genderEligibility: csvEnum(['ANY', 'MALE', 'FEMALE']),
+  sharingType: z.string().regex(/^\d+(,\d+)*$/).transform((value) => value.split(',').map(Number)).pipe(z.array(z.number().int().min(1).max(20)).max(20)).optional(),
   minCapacity: z.coerce.number().int().min(1).max(20).optional(),
   maxCapacity: z.coerce.number().int().min(1).max(20).optional(),
   minRentPaise: z.coerce.number().int().min(0).max(100000000).optional(),
   maxRentPaise: z.coerce.number().int().min(0).max(100000000).optional(),
   minAvailableBeds: z.coerce.number().int().min(0).max(20).optional(),
-  availability: z.enum(['AVAILABLE', 'PARTIAL', 'FULL', 'INACTIVE']).optional(),
+  availability: csvEnum(['AVAILABLE', 'PARTIAL', 'FULL', 'INACTIVE']),
   sortBy: z.enum(['identifier_asc', 'identifier_desc', 'rent_asc', 'rent_desc', 'available_desc', 'occupancy_desc', 'created_desc']).default('identifier_asc'),
 }).strict().refine((query) => query.minCapacity === undefined || query.maxCapacity === undefined || query.minCapacity <= query.maxCapacity, { path: ['maxCapacity'], message: 'Maximum capacity must be at least minimum capacity.' }).refine((query) => query.minRentPaise === undefined || query.maxRentPaise === undefined || query.minRentPaise <= query.maxRentPaise, { path: ['maxRentPaise'], message: 'Maximum rent must be at least minimum rent.' });
 

@@ -2,33 +2,97 @@ import { useEffect, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { ArrowRight, BedDouble, Building2, Clock3, Users } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api.js';
+import CheckboxFilter from '../components/common/CheckboxFilter.jsx';
 
 const money = (paise) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format((paise || 0) / 100);
-const date = (value) => new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date(value));
 const label = (value = '') => value.replaceAll('_', ' ').toLowerCase().replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
-function Status({ value }) { return <span className={`status-pill ${(value || '').toLowerCase()}`}><i />{label(value)}</span>; }
-function Metric({ label: title, value, note, icon: Icon, tone = 'lavender' }) { return <article className="stat-card"><div className="stat-top">{title}<span className={`stat-icon ${tone}`}><Icon size={17} /></span></div><div className="stat-value">{value}</div><div className="stat-foot">{note}</div></article>; }
-function Empty({ children }) { return <div className="rent-empty"><Clock3 size={18} /><b>{children}</b></div>; }
+
+function Empty({ children }) {
+  return <div className="dashboard-empty"><Clock3 size={16} /><b>{children}</b></div>;
+}
+
+function Progress({ value, max, tone = 'blue', label: accessibleLabel }) {
+  const percent = max > 0 ? Math.round((value / max) * 100) : 0;
+  return <div className={`dashboard-progress ${tone}`} role="progressbar" aria-label={accessibleLabel} aria-valuemin="0" aria-valuemax={max} aria-valuenow={value}>
+    <span style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+  </div>;
+}
 
 export default function DashboardPage() {
   const { firstName } = useOutletContext();
-  const [data, setData] = useState(null); const [error, setError] = useState(''); const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [selectedHostels, setSelectedHostels] = useState([]);
   const [month, setMonth] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(new Date()));
-  useEffect(() => { setLoading(true); api.get('/dashboards/owner', { params: { month } }).then((response) => setData(response.data.data.dashboard)).catch((requestError) => setError(getErrorMessage(requestError))).finally(() => setLoading(false)); }, [month]);
+
+  useEffect(() => {
+    setLoading(true);
+    setError('');
+    api.get('/dashboards/owner', { params: { month, ...(selectedHostels.length ? { hostelIds: selectedHostels.join(',') } : {}) } })
+      .then((response) => setData(response.data.data.dashboard))
+      .catch((requestError) => setError(getErrorMessage(requestError)))
+      .finally(() => setLoading(false));
+  }, [month, selectedHostels]);
+
   if (loading && !data) return <div className="feature-loading">Loading your property dashboard…</div>;
   if (error) return <div className="feature-error" role="alert">{error}<button onClick={() => window.location.reload()}>Try again</button></div>;
-  const stats = [
-    { label: 'Total rooms', value: data.totalRooms, note: `${data.totalHostels} properties`, icon: Building2, tone: 'lavender' },
-    { label: 'Available rooms', value: data.availableRooms, note: 'Active rooms with at least one vacant bed', icon: Building2, tone: 'green' },
-    { label: 'Beds occupied', value: `${data.occupiedBeds} / ${data.totalBeds}`, note: `${data.availableBeds} beds available`, icon: BedDouble, tone: 'green' },
-    { label: 'Active tenants', value: data.activeTenants, note: 'Across your properties', icon: Users, tone: 'lavender' },
-  ];
-  return <div className="feature-page dashboard-page">
-    <div className="welcome-row"><div><div className="eyebrow">PROPERTY OVERVIEW <span className="eyebrow-dot" />LIVE SUMMARY</div><h1>Welcome back, {firstName}</h1><p>Room capacity, availability and tenant activity across your properties.</p></div><div className="welcome-actions"><label className="filter-select-label dashboard-month">Rent month<input type="month" value={month} onChange={(event) => setMonth(event.target.value)} /></label><Link className="button button-secondary" to="/tenants">Manage tenants</Link><Link className="button button-primary" to="/hostels">Manage properties <ArrowRight size={15} /></Link></div></div>
-    <div className="stats-grid owner-dashboard-stats">{stats.map((item) => <Metric {...item} key={item.label} />)}</div>
-    <section className="panel dashboard-sharing"><div className="panel-header"><div><h2>Capacity by sharing type</h2><p>Active rooms only; occupied beds count active stays.</p></div></div>{data.sharingSummary?.length ? <div className="table-wrap"><table><thead><tr><th>SHARING TYPE</th><th>ROOMS</th><th>TOTAL CAPACITY</th><th>OCCUPIED BEDS</th><th>AVAILABLE BEDS</th></tr></thead><tbody>{data.sharingSummary.map((item) => <tr key={item.sharingType}><td>{item.sharingType}-sharing</td><td>{item.totalRooms}</td><td>{item.totalCapacity}</td><td>{item.occupiedBeds}</td><td>{item.availableBeds}</td></tr>)}</tbody></table></div> : <Empty>No active rooms configured</Empty>}</section>
-    <section className="panel"><div className="panel-header"><div><h2>Overdue rent</h2><p>{money(data.overduePaise)} outstanding past the due date</p></div><Link className="text-link" to="/payments">View rent <ArrowRight size={13} /></Link></div>{data.overdue.length ? <div className="table-wrap"><table><thead><tr><th>TENANT</th><th>PERIOD</th><th>DUE DATE</th><th>OUTSTANDING</th></tr></thead><tbody>{data.overdue.map((due) => <tr key={due._id}><td><div className="resident-cell"><span className="resident-avatar peach"><Users size={13} /></span><span><b>{due.tenantId?.name}</b><small>Room {due.roomId?.identifier}</small></span></div></td><td>{due.billingPeriod}</td><td>{date(due.dueDate)}</td><td className="amount-cell">{money(due.amountDuePaise - due.amountSettledPaise)}</td></tr>)}</tbody></table></div> : <Empty>No overdue rent</Empty>}</section>
-    <section className="panel tenant-recent-payments"><div className="panel-header"><div><h2>Recent payment history</h2><p>Recorded and historical payment entries</p></div><Link className="text-link" to="/payments">All payments <ArrowRight size={13} /></Link></div>{data.recentPayments.length ? <div className="table-wrap"><table><thead><tr><th>TENANT</th><th>PROPERTY</th><th>RECORDED</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody>{data.recentPayments.map((payment) => <tr key={payment._id}><td>{payment.tenantId?.name}</td><td>{payment.hostelId?.name}</td><td>{payment.decidedAt ? date(payment.decidedAt) : date(payment.submittedAt)}</td><td className="amount-cell">{money(payment.amountPaise)}</td><td><Status value={payment.status} /></td></tr>)}</tbody></table></div> : <Empty>No payments yet</Empty>}</section>
+
+  const hostels = data.hostels || [];
+  const occupancyPercent = data.totalBeds > 0 ? Math.round((data.occupiedBeds / data.totalBeds) * 100) : 0;
+  return <div className="feature-page dashboard-page dashboard-redesign">
+    <header className="dashboard-header">
+      <div className="dashboard-heading">
+        <span className="eyebrow">PROPERTY OVERVIEW <span className="eyebrow-dot" />LIVE SUMMARY</span>
+        <h1>{data.overviewHostels?.length === 1 ? data.overviewHostels[0].name : `Welcome back, ${firstName}`}</h1>
+        <p>{data.overviewHostels?.length === 1 ? data.overviewHostels[0].city : 'Room capacity and tenant activity across your properties.'}</p>
+      </div>
+      <div className="dashboard-header-controls">
+        {hostels.length > 1 && <div className="dashboard-property-control">
+          <CheckboxFilter label="Properties" value={selectedHostels} onChange={setSelectedHostels} options={hostels.map((hostel) => ({ value: hostel._id, label: hostel.name }))} />
+        </div>}
+        <Link className="button button-secondary" to="/payments">View rent</Link>
+        <Link className="button button-secondary" to="/tenants">Manage tenants</Link>
+        <Link className="button button-primary" to="/hostels">Manage properties <ArrowRight size={15} /></Link>
+      </div>
+      {loading && <span className="dashboard-refreshing" role="status">Updating overview…</span>}
+    </header>
+
+    <section className="dashboard-kpis" aria-label="Property metrics">
+      <article className="dashboard-kpi">
+        <div className="dashboard-kpi-label"><BedDouble size={15} />Total beds</div>
+        <strong>{data.totalBeds}</strong>
+        <small>Across active rooms</small>
+      </article>
+      <article className="dashboard-kpi">
+        <div className="dashboard-kpi-label"><BedDouble size={15} />Occupancy</div>
+        <strong>{data.occupiedBeds} <span>/ {data.totalBeds}</span><em>{occupancyPercent}%</em></strong>
+        <Progress value={data.occupiedBeds} max={data.totalBeds} label="Bed occupancy" />
+      </article>
+      <article className="dashboard-kpi">
+        <div className="dashboard-kpi-label"><Building2 size={15} />Available beds</div>
+        <strong>{data.availableBeds}</strong>
+        <small>{data.availableRooms} rooms with availability</small>
+      </article>
+      <article className="dashboard-kpi">
+        <div className="dashboard-kpi-label"><Users size={15} />Active tenants</div>
+        <strong>{data.activeTenants}</strong>
+        <small>{data.totalRooms} rooms · {data.totalHostels} properties</small>
+      </article>
+    </section>
+
+    <section className="panel dashboard-panel dashboard-capacity-panel">
+        <div className="dashboard-panel-heading"><div><span className="dashboard-section-kicker">ROOM MIX</span><h2>Capacity by sharing</h2><p>Occupied beds in active rooms</p></div></div>
+        {data.sharingSummary?.length ? <div className="sharing-capacity-list">{data.sharingSummary.map((item) => {
+          const percent = item.totalCapacity > 0 ? Math.round((item.occupiedBeds / item.totalCapacity) * 100) : 0;
+          return <article className="sharing-capacity-item" key={item.sharingType}>
+            <div className="sharing-capacity-top"><b>{item.sharingType}-sharing</b><span>{item.totalRooms} rooms</span></div>
+            <div className="sharing-capacity-count"><strong>{item.occupiedBeds}</strong><span> / {item.totalCapacity} beds</span><b>{percent}%</b></div>
+            <Progress value={item.occupiedBeds} max={item.totalCapacity} label={`${item.sharingType}-sharing occupancy`} />
+          </article>;
+        })}</div> : <Empty>No active rooms configured</Empty>}
+    </section>
+
     <div className="dashboard-footer"><span>Rent dues and balances use verified payments only.</span><span className="footer-spacer" /><span>{data.totalHostels} properties · {data.totalRooms} rooms</span></div>
   </div>;
 }

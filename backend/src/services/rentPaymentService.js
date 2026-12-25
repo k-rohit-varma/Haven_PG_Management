@@ -14,7 +14,7 @@ import { parseLocalDate } from '../validators/stayValidators.js';
 
 const ownerScope = (user) => user.role === 'OWNER' ? { ownerId: user._id } : {};
 const dateFromDay = (day) => parseLocalDate(day);
-const pageMeta = (page, limit, total) => ({ page, limit, total, pages: Math.ceil(total / limit) });
+const pageMeta = (page, limit, total) => ({ page, limit, total, pages: limit === 0 ? 1 : Math.ceil(total / limit) });
 
 function dayAtOffset(anchor, offset) {
   const [year, month, day] = anchor.split('-').map(Number);
@@ -102,22 +102,22 @@ export async function reconcileRentDues(user) {
 }
 
 function filtersFor(user, query) {
-  return { ...(query.hostelId ? { hostelId: query.hostelId } : {}), ...(query.status ? { status: query.status } : {}), ...(query.month ? { billingPeriod: new RegExp(`^${query.month}`) } : {}) };
+  const hostelIds = query.hostelIds ? (Array.isArray(query.hostelIds) ? query.hostelIds : [query.hostelIds]) : (query.hostelId ? [query.hostelId] : null);
+  return { ...(hostelIds ? { hostelId: { $in: hostelIds } } : {}), ...(query.month ? { billingPeriod: new RegExp(`^${query.month}`) } : {}) };
 }
 
 export async function listRentDues(user, query) {
   let filter = filtersFor(user, query);
-  if (query.overdueOnly) {
-    filter.dueDate = { $lt: dateFromDay(dayInKolkata(new Date())) };
-    filter.$expr = { $gt: [{ $subtract: ['$amountDuePaise', '$amountSettledPaise'] }, 0] };
-  }
-  if (query.paidOnly) filter.$expr = { $gte: ['$amountSettledPaise', '$amountDuePaise'] };
+  const hostelIds = query.hostelIds ? (Array.isArray(query.hostelIds) ? query.hostelIds : [query.hostelIds]) : (query.hostelId ? [query.hostelId] : null);
+  const statusValues = query.status ? (Array.isArray(query.status) ? query.status : [query.status]) : [];
+  const dueStatusOr = [...statusValues.map((status) => ({ status })), ...(query.overdueOnly ? [{ dueDate: { $lt: dateFromDay(dayInKolkata(new Date())) }, $expr: { $gt: [{ $subtract: ['$amountDuePaise', '$amountSettledPaise'] }, 0] } }] : []), ...(query.paidOnly ? [{ $expr: { $gte: ['$amountSettledPaise', '$amountDuePaise'] } }] : [])];
+  if (dueStatusOr.length === 1) Object.assign(filter, dueStatusOr[0]);
+  else if (dueStatusOr.length > 1) filter.$or = dueStatusOr;
   if (user.role === 'OWNER') {
-    const hostels = await Hostel.find({ ...ownerScope(user), isBlocked: { $ne: true }, ...(query.hostelId ? { _id: query.hostelId } : {}) }).select('_id').lean();
-    if (query.hostelId && !hostels.length) throw new AppError(404, 'Hostel not found.', 'HOSTEL_NOT_FOUND');
+    const hostels = await Hostel.find({ ...ownerScope(user), isBlocked: { $ne: true }, ...(hostelIds ? { _id: { $in: hostelIds } } : {}) }).select('_id').lean();
     filter.hostelId = { $in: hostels.map((item) => item._id) };
   }
-  if (user.role === 'ADMIN' && query.hostelId && !await Hostel.exists({ _id: query.hostelId })) throw new AppError(404, 'Hostel not found.', 'HOSTEL_NOT_FOUND');
+  if (user.role === 'ADMIN' && hostelIds) filter.hostelId = { $in: await Hostel.find({ _id: { $in: hostelIds }, isDeleted: false }).distinct('_id') };
   filter.stayId = { $in: await Stay.distinct('_id', { status: 'ACTIVE', ...(filter.hostelId ? { hostelId: filter.hostelId } : {}) }) };
   if (query.search) {
     const search = query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -222,14 +222,14 @@ export async function recordPayment(user, input) {
 }
 
 export async function listPayments(user, query) {
-  let filter = { ...(query.status ? { status: query.status } : {}), ...(query.rentDueId ? { rentDueId: query.rentDueId } : {}) };
+  const hostelIds = query.hostelIds ? (Array.isArray(query.hostelIds) ? query.hostelIds : [query.hostelIds]) : (query.hostelId ? [query.hostelId] : null);
+  const statuses = query.status ? (Array.isArray(query.status) ? query.status : [query.status]) : null;
+  let filter = { ...(statuses ? { status: { $in: statuses } } : {}), ...(hostelIds ? { hostelId: { $in: hostelIds } } : {}), ...(query.rentDueId ? { rentDueId: query.rentDueId } : {}) };
   if (user.role === 'OWNER') {
-    const hostels = await Hostel.find({ ...ownerScope(user), isDeleted: false, isBlocked: { $ne: true }, ...(query.hostelId ? { _id: query.hostelId } : {}) }).select('_id').lean();
-    if (query.hostelId && !hostels.length) throw new AppError(404, 'Hostel not found.', 'HOSTEL_NOT_FOUND');
+    const hostels = await Hostel.find({ ...ownerScope(user), isDeleted: false, isBlocked: { $ne: true }, ...(hostelIds ? { _id: { $in: hostelIds } } : {}) }).select('_id').lean();
     filter.hostelId = { $in: hostels.map((item) => item._id) };
-  } else if (user.role === 'ADMIN' && query.hostelId) {
-    if (!await Hostel.exists({ _id: query.hostelId })) throw new AppError(404, 'Hostel not found.', 'HOSTEL_NOT_FOUND');
-    filter.hostelId = query.hostelId;
+  } else if (user.role === 'ADMIN' && filter.hostelId) {
+    filter.hostelId = { $in: await Hostel.find({ _id: { $in: hostelIds }, isDeleted: false }).distinct('_id') };
   }
   filter.stayId = { $in: await Stay.distinct('_id', { status: 'ACTIVE', ...(filter.hostelId ? { hostelId: filter.hostelId } : {}) }) };
   if (query.month) {

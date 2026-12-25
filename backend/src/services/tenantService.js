@@ -18,7 +18,7 @@ import { logger } from '../utils/logger.js';
 
 const ownerScope = (user) => user.role === 'OWNER' ? { ownerId: user._id } : {};
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const pageMeta = (page, limit, total) => ({ page, limit, total, pages: Math.ceil(total / limit) });
+const pageMeta = (page, limit, total) => ({ page, limit, total, pages: limit === 0 ? 1 : Math.ceil(total / limit) });
 
 function duplicateIndexName(error) {
   return error.message?.match(/index:\s+(.+?)\s+dup key:/)?.[1] || null;
@@ -232,21 +232,33 @@ export async function rejoinTenant(user, tenantId, input, requestId = '') {
 
 export async function listTenants(user, query) {
   const hostels = await assignedHostels(user);
-  let stayFilter = { hostelId: { $in: hostels } };
-  if (query.hostelId) stayFilter.hostelId = hostels.some((id) => String(id) === query.hostelId) ? query.hostelId : { $in: [] };
-  if (query.roomId) stayFilter.roomId = query.roomId;
-  if (query.status && query.status !== 'NO_STAY') stayFilter.status = query.status;
+  const requestedHostels = query.hostelIds ? (Array.isArray(query.hostelIds) ? query.hostelIds : [query.hostelIds]) : (query.hostelId ? [query.hostelId] : null);
+  const requestedRooms = query.roomIds ? (Array.isArray(query.roomIds) ? query.roomIds : [query.roomIds]) : (query.roomId ? [query.roomId] : null);
+  const visibleHostels = requestedHostels ? hostels.filter((id) => requestedHostels.some((requested) => String(id) === String(requested))) : hostels;
+  let stayFilter = { hostelId: { $in: visibleHostels } };
+  if (requestedRooms) stayFilter.roomId = { $in: requestedRooms };
+  const statuses = query.status ? (Array.isArray(query.status) ? query.status : [query.status]) : [];
+  const stayStatuses = statuses.filter((status) => status !== 'NO_STAY');
+  if (statuses.length && !stayStatuses.length) stayFilter.status = { $in: [] };
+  else if (stayStatuses.length && stayStatuses.length !== 2) stayFilter.status = { $in: stayStatuses };
   let stayTenantIds = null;
-  if (query.hostelId || query.roomId || (query.status && query.status !== 'NO_STAY')) {
-    stayTenantIds = (await Stay.find(stayFilter).distinct('tenantId'));
+  if (requestedHostels || requestedRooms || statuses.length) {
+    stayTenantIds = await Stay.find(stayFilter).distinct('tenantId');
+    if (statuses.includes('LEFT') && !statuses.includes('ACTIVE')) {
+      // Rejoined tenants keep their historical LEFT stay, but their current
+      // profile belongs under Active stay only.
+      const activeTenantIds = await Stay.distinct('tenantId', { status: 'ACTIVE' });
+      const activeIds = new Set(activeTenantIds.map(String));
+      stayTenantIds = stayTenantIds.filter((id) => !activeIds.has(String(id)));
+    }
+    if (statuses.includes('NO_STAY')) {
+      const activeTenantIds = await Stay.distinct('tenantId', { hostelId: { $in: visibleHostels }, status: 'ACTIVE' });
+      const noActiveTenantIds = await Stay.distinct('tenantId', { hostelId: { $in: visibleHostels }, ...(requestedRooms ? { roomId: { $in: requestedRooms } } : {}), status: 'LEFT', _id: { $nin: activeTenantIds } });
+      stayTenantIds = [...new Map([...stayTenantIds, ...noActiveTenantIds].map((id) => [String(id), id])).values()];
+    }
   }
   const tenantFilter = { role: 'TENANT', isDeleted: false };
   if (stayTenantIds) tenantFilter._id = { $in: stayTenantIds };
-  if (query.status === 'NO_STAY') {
-    const baseIds = await Stay.distinct('tenantId', stayFilter);
-    const activeTenantIds = await Stay.distinct('tenantId', { hostelId: { $in: query.hostelId ? [query.hostelId] : hostels }, status: 'ACTIVE' });
-    tenantFilter._id = { $in: baseIds, $nin: activeTenantIds };
-  }
   if (query.search) {
     const pattern = new RegExp(escapeRegex(query.search), 'i');
     tenantFilter.$or = [{ name: pattern }, { phone: pattern }, { email: pattern }];
@@ -255,7 +267,7 @@ export async function listTenants(user, query) {
     User.find(tenantFilter).select('name phone email gender isActive createdAt').sort({ name: 1, _id: 1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
     User.countDocuments(tenantFilter),
   ]);
-  const stays = await Stay.find({ tenantId: { $in: items.map(({ _id }) => _id) }, hostelId: { $in: hostels } }).select('_id tenantId hostelId roomId status moveInDate agreedMonthlyRentPaise rentTerms securityDepositPaise').sort({ status: 1, moveInDate: -1 }).populate('hostelId', 'name city').populate('roomId', 'identifier').lean();
+  const stays = await Stay.find({ tenantId: { $in: items.map(({ _id }) => _id) }, hostelId: { $in: visibleHostels } }).select('_id tenantId hostelId roomId status moveInDate agreedMonthlyRentPaise rentTerms securityDepositPaise').sort({ status: 1, moveInDate: -1 }).populate('hostelId', 'name city').populate('roomId', 'identifier').lean();
   const depositRows = await DepositTransaction.aggregate([
     { $match: { stayId: { $in: stays.map(({ _id }) => _id) } } },
     { $group: { _id: '$stayId', balancePaise: { $sum: { $cond: [{ $in: ['$type', ['RECEIVED', 'ADJUSTMENT_CREDIT']] }, '$amountPaise', { $multiply: ['$amountPaise', -1] }] } } } },

@@ -16,7 +16,7 @@ import { env } from '../config/environment.js';
 import { normalizeIndianPhone } from '../utils/phoneNumbers.js';
 import { getOccupancyByRoom } from '../utils/roomOccupancy.js';
 
-const pageMeta = (page, limit, total) => ({ page, limit, total, pages: Math.ceil(total / limit) });
+const pageMeta = (page, limit, total) => ({ page, limit, total, pages: limit === 0 ? 1 : Math.ceil(total / limit) });
 const inKolkata = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 
 async function transaction(work) {
@@ -81,17 +81,19 @@ export async function listHostels(query) {
 }
 
 export async function listRooms(query) {
-  const match = { ...(query.hostelId ? { hostelId: new mongoose.Types.ObjectId(query.hostelId) } : {}), ...(query.isActive !== undefined ? { isActive: query.isActive } : {}), ...(query.includeDeleted ? {} : { isDeleted: false }) };
+  const requestedHostels = query.hostelIds || (query.hostelId ? [query.hostelId] : null);
+  const match = { ...(requestedHostels ? { hostelId: { $in: requestedHostels.map((id) => new mongoose.Types.ObjectId(id)) } } : {}), ...(query.isActive !== undefined ? { isActive: query.isActive } : {}), ...(query.includeDeleted ? {} : { isDeleted: false }) };
   if (query.search) match.identifier = { $regex: query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
-  if (query.genderEligibility) match.genderEligibility = query.genderEligibility;
-  if (query.sharingType !== undefined) match.sharingType = query.sharingType;
+  if (query.genderEligibility) match.genderEligibility = { $in: Array.isArray(query.genderEligibility) ? query.genderEligibility : [query.genderEligibility] };
+  if (query.sharingType !== undefined) match.sharingType = { $in: Array.isArray(query.sharingType) ? query.sharingType : [query.sharingType] };
   if (query.minCapacity !== undefined || query.maxCapacity !== undefined) match.maxCapacity = { ...(query.minCapacity !== undefined ? { $gte: query.minCapacity } : {}), ...(query.maxCapacity !== undefined ? { $lte: query.maxCapacity } : {}) };
   if (query.minRentPaise !== undefined || query.maxRentPaise !== undefined) match.defaultRentPaise = { ...(query.minRentPaise !== undefined ? { $gte: query.minRentPaise } : {}), ...(query.maxRentPaise !== undefined ? { $lte: query.maxRentPaise } : {}) };
   const sort = { identifier_asc: { identifier: 1, _id: 1 }, identifier_desc: { identifier: -1, _id: 1 }, rent_asc: { defaultRentPaise: 1, identifier: 1, _id: 1 }, rent_desc: { defaultRentPaise: -1, identifier: 1, _id: 1 }, available_desc: { availableBeds: -1, identifier: 1, _id: 1 }, occupancy_desc: { occupancy: -1, identifier: 1, _id: 1 }, created_desc: { createdAt: -1, _id: 1 } }[query.sortBy || 'identifier_asc'];
-  const availabilityMatch = query.availability === 'AVAILABLE' ? { isActive: true, availableBeds: { $gt: 0 } }
-    : query.availability === 'PARTIAL' ? { isActive: true, $expr: { $and: [{ $gt: ['$occupancy', 0] }, { $lt: ['$occupancy', '$maxCapacity'] }] } }
-      : query.availability === 'FULL' ? { isActive: true, $expr: { $gte: ['$occupancy', '$maxCapacity'] } }
-        : query.availability === 'INACTIVE' ? { isActive: false } : null;
+  const availabilityValues = query.availability ? (Array.isArray(query.availability) ? query.availability : [query.availability]) : [];
+  const availabilityMatch = availabilityValues.length ? { $or: availabilityValues.map((value) => value === 'AVAILABLE' ? { isActive: true, availableBeds: { $gt: 0 } }
+    : value === 'PARTIAL' ? { isActive: true, $expr: { $and: [{ $gt: ['$occupancy', 0] }, { $lt: ['$occupancy', '$maxCapacity'] }] } }
+      : value === 'FULL' ? { isActive: true, $expr: { $gte: ['$occupancy', '$maxCapacity'] } }
+        : { isActive: false }) } : null;
   const [result] = await Room.aggregate([
     { $match: match },
     { $lookup: { from: 'stays', let: { roomId: '$_id' }, pipeline: [{ $match: { $expr: { $and: [{ $eq: ['$roomId', '$$roomId'] }, { $eq: ['$status', 'ACTIVE'] }] } } }, { $count: 'count' }], as: 'activeStayCounts' } },
@@ -102,7 +104,7 @@ export async function listRooms(query) {
     { $lookup: { from: 'hostels', localField: 'hostelId', foreignField: '_id', as: 'hostel' } },
     { $addFields: { hostelId: { $arrayElemAt: ['$hostel', 0] } } },
     { $facet: {
-      items: [{ $sort: sort }, { $skip: (query.page - 1) * query.limit }, { $limit: query.limit }, { $project: { activeStayCounts: 0, hostel: 0, 'hostelId.ownerId': 0 } }],
+      items: [{ $sort: sort }, ...(query.limit === 0 ? [] : [{ $skip: (query.page - 1) * query.limit }, { $limit: query.limit }]), { $project: { activeStayCounts: 0, hostel: 0, 'hostelId.ownerId': 0 } }],
       count: [{ $count: 'total' }],
       sharingSummary: [{ $match: { isActive: true, isDeleted: false } }, { $group: { _id: '$sharingType', totalRooms: { $sum: 1 }, totalCapacity: { $sum: '$maxCapacity' }, occupiedBeds: { $sum: '$occupancy' }, availableBeds: { $sum: '$availableBeds' } } }, { $sort: { _id: 1 } }],
     } },

@@ -9,6 +9,7 @@ import { useAuth } from '../features/auth/AuthContext.jsx';
 import { useToast } from '../components/common/ToastContext.jsx';
 import { useDebouncedValue } from '../hooks/useDebouncedValue.js';
 import Pagination from '../components/common/Pagination.jsx';
+import CheckboxFilter from '../components/common/CheckboxFilter.jsx';
 
 const roomSchema = z.object({
   identifier: z.string().trim().min(1, 'Enter a room number.'),
@@ -40,8 +41,8 @@ export default function HostelDetailPage() {
   const [roomPage, setRoomPage] = useState(1);
   const [roomSearch, setRoomSearch] = useState('');
   const debouncedRoomSearch = useDebouncedValue(roomSearch.trim());
-  const [roomFilters, setRoomFilters] = useState({ genderEligibility: '', sharingType: '', minCapacity: '', maxCapacity: '', availability: '', active: '', minRent: '', maxRent: '', minAvailableBeds: '', sortBy: 'identifier_asc', limit: '10' });
-  const [draftRoomFilters, setDraftRoomFilters] = useState({ genderEligibility: '', sharingType: '', minCapacity: '', maxCapacity: '', availability: '', active: '', minRent: '', maxRent: '', minAvailableBeds: '', sortBy: 'identifier_asc', limit: '10' });
+  const [roomFilters, setRoomFilters] = useState({ genderEligibility: null, sharingType: null, availability: null, limit: '10' });
+  const [draftRoomFilters, setDraftRoomFilters] = useState({ genderEligibility: null, sharingType: null, availability: null, limit: '10' });
   const [roomsLoading, setRoomsLoading] = useState(true);
   const [roomsError, setRoomsError] = useState('');
   const roomRequestSequence = useRef(0);
@@ -76,11 +77,11 @@ export default function HostelDetailPage() {
   const loadRooms = useCallback(async () => {
     const sequence = ++roomRequestSequence.current;
     setRoomsLoading(true); setRoomsError('');
-    const params = { page: roomPage, limit: Number(roomFilters.limit), sortBy: roomFilters.sortBy };
+    const params = { page: roomPage, limit: Number(roomFilters.limit) };
     if (debouncedRoomSearch) params.search = debouncedRoomSearch;
-    for (const key of ['genderEligibility', 'sharingType', 'minCapacity', 'maxCapacity', 'minAvailableBeds', 'availability', 'active']) if (roomFilters[key] !== '') params[key] = roomFilters[key];
-    if (roomFilters.minRent !== '') params.minRentPaise = Math.round(Number(roomFilters.minRent) * 100);
-    if (roomFilters.maxRent !== '') params.maxRentPaise = Math.round(Number(roomFilters.maxRent) * 100);
+    if (roomFilters.genderEligibility) params.genderEligibility = roomFilters.genderEligibility.join(',');
+    if (roomFilters.sharingType) params.sharingType = roomFilters.sharingType.join(',');
+    if (roomFilters.availability) params.availability = roomFilters.availability.join(',');
     try {
       const { data } = await api.get(`/hostels/${hostelId}/rooms`, { params });
       if (sequence === roomRequestSequence.current) { setRooms(data.data.items); setRoomPagination(data.data.pagination); if (data.data.summary) setRoomSummary(data.data.summary); }
@@ -187,13 +188,13 @@ export default function HostelDetailPage() {
   const occupied = roomSummary.occupied;
   function updateRoomFilter(name, value) {
     setDraftRoomFilters((current) => ({ ...current, [name]: value }));
-    if (name === 'sortBy' || name === 'limit') {
+    if (name === 'limit') {
       setRoomPage(1);
       setRoomFilters((current) => ({ ...current, [name]: value }));
     }
   }
   function applyRoomFilters() { setRoomPage(1); setRoomFilters((current) => ({ ...current, ...draftRoomFilters })); }
-  function clearRoomFilters() { const empty = { genderEligibility: '', sharingType: '', minCapacity: '', maxCapacity: '', availability: '', active: '', minRent: '', maxRent: '', minAvailableBeds: '', sortBy: 'identifier_asc', limit: '10' }; setRoomSearch(''); setRoomPage(1); setDraftRoomFilters(empty); setRoomFilters(empty); }
+  function clearRoomFilters() { const empty = { genderEligibility: null, sharingType: null, availability: null, limit: '10' }; setRoomSearch(''); setRoomPage(1); setDraftRoomFilters(empty); setRoomFilters(empty); }
   return <div className="feature-page"><Link to="/hostels" className="back-link"><ArrowLeft size={15} />Properties</Link>
     <div className="detail-hero"><span className="detail-icon"><Building2 size={23} /></span><div className="detail-title"><span className="eyebrow">{hostel.accommodationPolicy.replaceAll('_', ' ')} · {hostel.isBlocked ? 'BLOCKED' : hostel.isActive ? 'ACTIVE LISTING' : 'INACTIVE LISTING'}</span><h1>{hostel.name}</h1><p><MapPin size={14} />{hostel.address}, {hostel.city}</p>{hostel.isBlocked && <p className="feature-error">Blocked: {hostel.blockReason || 'Access is disabled for the owner and tenants.'}</p>}</div>{canManage && <div className="detail-actions"><button className="button button-secondary" onClick={openEditHostel}><Pencil size={15} />Edit property</button>{user?.role === 'ADMIN' && <button className={hostel.isBlocked ? 'button button-primary' : 'button button-danger'} onClick={toggleBlock}><ShieldAlert size={15} />{hostel.isBlocked ? 'Unblock hostel' : 'Block hostel'}</button>}</div>}</div>
     {hostel.facilities?.length > 0 && <div className="facility-chips">{hostel.facilities.map((facility) => <span key={facility}>{facility}</span>)}</div>}
@@ -201,21 +202,18 @@ export default function HostelDetailPage() {
     <div className="detail-metrics"><article><BedDouble size={17} /><div><b>{roomSummary.count}</b><span>Active rooms</span></div></article><article><Users size={17} /><div><b>{occupied} / {capacity}</b><span>Beds occupied</span></div></article><article><Building2 size={17} /><div><b>{available}</b><span>Beds available</span></div></article></div>
     <div className="section-heading"><div><h2>Rooms</h2><p>Room capacity and default rent for future stays</p></div>{canManage && <button className="button button-secondary" onClick={openNewRoom}><Plus size={15} />Add room</button>}</div>
     <div className="room-filter-panel" aria-label="Room filters">
-      <p className="room-filter-hint">Search, sorting and page size update independently. Other filter changes apply when you select Apply Filters.</p>
+      <p className="room-filter-hint">Search and page size update independently. Eligibility and availability filters apply when you select Apply Filters.</p>
       <div className="room-filter-row"><label className="room-search"><span>Search room</span><div><Search size={15} /><input type="search" value={roomSearch} onChange={(event) => { setRoomPage(1); setRoomSearch(event.target.value); }} placeholder="Room number or name" /></div></label>
-        <label>Gender eligibility<select value={draftRoomFilters.genderEligibility} onChange={(event) => updateRoomFilter('genderEligibility', event.target.value)}><option value="">All eligibility</option><option value="MALE">Male only</option><option value="FEMALE">Female only</option><option value="ANY">Mixed / any</option></select></label>
-        <label>Sharing<select value={draftRoomFilters.sharingType} onChange={(event) => updateRoomFilter('sharingType', event.target.value)}><option value="">Any sharing</option>{Array.from({ length: 20 }, (_, index) => index + 1).map((n) => <option key={n} value={n}>{n === 1 ? 'Single' : `${n}-sharing`}</option>)}</select></label>
-        <label>Availability<select value={draftRoomFilters.availability} onChange={(event) => updateRoomFilter('availability', event.target.value)}><option value="">Any availability</option><option value="AVAILABLE">Available beds</option><option value="PARTIAL">Partially occupied</option><option value="FULL">Full</option><option value="INACTIVE">Inactive</option></select></label>
-        {canManage && <label>Active status<select value={draftRoomFilters.active} onChange={(event) => updateRoomFilter('active', event.target.value)}><option value="">Active and inactive</option><option value="true">Active</option><option value="false">Inactive</option></select></label>}
-      </div>
-      <div className="room-filter-row"><label>Min capacity<input type="number" min="1" max="20" value={draftRoomFilters.minCapacity} onChange={(event) => updateRoomFilter('minCapacity', event.target.value)} /></label><label>Max capacity<input type="number" min="1" max="20" value={draftRoomFilters.maxCapacity} onChange={(event) => updateRoomFilter('maxCapacity', event.target.value)} /></label><label>Min rent (₹)<input type="number" min="0" step="1" value={draftRoomFilters.minRent} onChange={(event) => updateRoomFilter('minRent', event.target.value)} /></label><label>Max rent (₹)<input type="number" min="0" step="1" value={draftRoomFilters.maxRent} onChange={(event) => updateRoomFilter('maxRent', event.target.value)} /></label><label>Min free beds<input type="number" min="0" max="20" value={draftRoomFilters.minAvailableBeds} onChange={(event) => updateRoomFilter('minAvailableBeds', event.target.value)} /></label>
-        <label>Sort by<select value={roomFilters.sortBy} onChange={(event) => updateRoomFilter('sortBy', event.target.value)}><option value="identifier_asc">Room number ↑</option><option value="identifier_desc">Room number ↓</option><option value="rent_asc">Rent: low to high</option><option value="rent_desc">Rent: high to low</option><option value="available_desc">Most free beds</option><option value="occupancy_desc">Most occupied</option><option value="created_desc">Recently created</option></select></label><button className="button button-primary" onClick={applyRoomFilters}>Apply Filters</button><button className="button button-secondary clear-filter-button" onClick={clearRoomFilters}>Clear filters</button>
+        <CheckboxFilter label="Gender eligibility" value={draftRoomFilters.genderEligibility} onChange={(value) => updateRoomFilter('genderEligibility', value)} options={[{ value: 'MALE', label: 'Male only' }, { value: 'FEMALE', label: 'Female only' }, { value: 'ANY', label: 'Mixed / any' }]} />
+        <CheckboxFilter label="Sharing" value={draftRoomFilters.sharingType} onChange={(value) => updateRoomFilter('sharingType', value)} options={Array.from({ length: 20 }, (_, index) => ({ value: index + 1, label: index === 0 ? 'Single' : `${index + 1}-sharing` }))} />
+        <CheckboxFilter label="Availability" value={draftRoomFilters.availability} onChange={(value) => updateRoomFilter('availability', value)} options={[{ value: 'AVAILABLE', label: 'Available beds' }, { value: 'PARTIAL', label: 'Partially occupied' }, { value: 'FULL', label: 'Full' }, { value: 'INACTIVE', label: 'Inactive' }]} />
+        <button className="button button-primary" onClick={applyRoomFilters}>Apply Filters</button><button className="button button-secondary clear-filter-button" onClick={clearRoomFilters}>Clear filters</button>
       </div>
     </div>
     <div className="room-results-count">{roomPagination.total} matching {roomPagination.total === 1 ? 'room' : 'rooms'}</div>
     {roomsError && <div className="feature-error" role="alert">{roomsError}<button onClick={loadRooms}>Try again</button></div>}
     {roomsLoading ? <div className="feature-loading">Loading rooms…</div> : rooms.length ? <div className="room-grid">{rooms.map((room) => <article className="room-card" key={room._id}><div className="room-card-head"><span className="room-icon"><BedDouble size={18} /></span><span className={`room-eligibility eligibility-${room.genderEligibility || 'unknown'}`}>{eligibilityLabel(room.genderEligibility)}</span>{room.isActive === false && <span className="room-eligibility room-inactive">Inactive</span>}{canManage && <span className="room-card-actions"><button aria-label={`Edit room ${room.identifier}`} onClick={() => openEditRoom(room)}><Pencil size={14} /></button><button aria-label={`View room ${room.identifier} history`} onClick={() => showHistory(room)}><History size={14} /></button></span>}</div><h3>Room {room.identifier}</h3><p>{room.sharingType}-sharing · {room.maxCapacity} bed capacity</p><div className="room-card-foot"><span>{room.occupancy} occupied · {room.availableBeds} available</span><b>{money(room.defaultRentPaise)}<small> / bed / month</small></b></div><div className="room-actions"><button className="button button-secondary" onClick={() => showRoomDetails(room)}>Room details</button></div></article>)}</div> : <div className="feature-empty compact-empty"><span className="empty-icon"><BedDouble size={19} /></span><h2>{roomPagination.total ? 'No rooms match these filters' : 'No rooms configured'}</h2><p>{roomPagination.total ? 'Adjust or clear the selected filters.' : 'Add rooms to track capacity and default monthly rent.'}</p>{roomPagination.total > 0 && <button className="button button-secondary" onClick={clearRoomFilters}>Clear filters</button>}</div>}
-    {!roomsLoading && <Pagination page={roomPage} pages={roomPagination.pages || 1} total={roomPagination.total} pageSize={Number(roomFilters.limit)} pageSizes={[10, 20, 50]} onPageChange={setRoomPage} onPageSizeChange={(size) => { const limit = String(size); setRoomPage(1); setDraftRoomFilters((current) => ({ ...current, limit })); setRoomFilters((current) => ({ ...current, limit })); }} />}
+    {!roomsLoading && <Pagination page={roomPage} pages={roomPagination.pages || 1} total={roomPagination.total} pageSize={Number(roomFilters.limit)} pageSizes={[10, 20, 50, 0]} onPageChange={setRoomPage} onPageSizeChange={(size) => { const limit = String(size); setRoomPage(1); setDraftRoomFilters((current) => ({ ...current, limit })); setRoomFilters((current) => ({ ...current, limit })); }} />}
     {dialogOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialogOpen(false); }}><section className="form-dialog" role="dialog" aria-modal="true" aria-labelledby="create-room-title"><button className="dialog-close" aria-label="Close dialog" onClick={() => setDialogOpen(false)}>×</button><span className="eyebrow">ROOM INVENTORY</span><h2 id="create-room-title">{editingRoom ? `Edit room ${editingRoom.identifier}` : 'Add a room'}</h2><p>Default rent applies to future stays. Existing agreements are unchanged.</p><form onSubmit={handleSubmit(saveRoom)} className="stacked-form">
       <label>Room number<input {...register('identifier')} placeholder="e.g. 101" />{errors.identifier && <small>{errors.identifier.message}</small>}</label>
       <div className="form-columns"><label>Sharing type<select {...register('sharingType', { onChange: (event) => { const selectedSharing = Number(event.target.value); if (Number(getValues('maxCapacity')) < selectedSharing) setValue('maxCapacity', selectedSharing, { shouldDirty: true, shouldValidate: true }); } })}>{Array.from({ length: 20 }, (_, index) => index + 1).map((n) => <option key={n} value={n}>{n === 1 ? 'Single' : `${n}-sharing`}</option>)}</select></label><label>Bed capacity<input {...register('maxCapacity')} type="number" min="1" max="20" />{errors.maxCapacity && <small>{errors.maxCapacity.message}</small>}</label></div>
