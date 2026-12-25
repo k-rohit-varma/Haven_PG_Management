@@ -9,6 +9,7 @@ import { useAuth } from '../features/auth/AuthContext.jsx';
 import { useToast } from '../components/common/ToastContext.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import { useDebouncedValue } from '../hooks/useDebouncedValue.js';
+import CheckboxFilter from '../components/common/CheckboxFilter.jsx';
 
 export default function HostelsPage() {
   const { user } = useAuth();
@@ -19,6 +20,7 @@ export default function HostelsPage() {
   const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState('');
   const [searchInput, setSearchInput] = useState('');
+  const [activeStatuses, setActiveStatuses] = useState(null);
   const debouncedSearch = useDebouncedValue(searchInput.trim().length >= 2 ? searchInput.trim() : '');
   const requestSequence = useRef(0);
   const [owners, setOwners] = useState([]);
@@ -34,13 +36,13 @@ export default function HostelsPage() {
     setError('');
     const sequence = ++requestSequence.current;
     try {
-      const { data } = await api.get('/hostels', { params: { page: requestedPage, limit: pageSize, ...(search ? { search } : {}) } });
+      const { data } = await api.get('/hostels', { params: { page: requestedPage, limit: pageSize, ...(search ? { search } : {}), ...(activeStatuses ? { active: activeStatuses.join(',') } : {}) } });
       if (sequence !== requestSequence.current) return;
       setItems(data.data.items);
       setPagination(data.data.pagination);
     } catch (requestError) { setError(getErrorMessage(requestError)); }
     finally { if (sequence === requestSequence.current) setLoading(false); }
-  }, [page, pageSize, search]);
+  }, [page, pageSize, search, activeStatuses]);
 
   useEffect(() => { setSearch(debouncedSearch); setPage(1); }, [debouncedSearch]);
   useEffect(() => { load(); }, [load]);
@@ -60,7 +62,7 @@ export default function HostelsPage() {
 
   return <div className="feature-page">
     <div className="feature-heading"><div><span className="eyebrow">PROPERTY MANAGEMENT</span><h1>{user?.role === 'TENANT' ? 'Find your next stay' : user?.role === 'ADMIN' ? 'All properties' : 'My properties'}</h1><p>{user?.role === 'TENANT' ? 'Explore properties with beds currently available.' : user?.role === 'ADMIN' ? 'Manage property inventory and owner assignments.' : 'Properties assigned to your account.'}</p></div>{canManage && <button className="button button-primary" onClick={() => { setFormError(''); setDialogOpen(true); }}><Plus size={16} />Add property</button>}</div>
-    <div className="feature-toolbar"><form className="search-box" onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}><Search size={16} /><input aria-label="Search properties" placeholder="Search by name, city, or address" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} /><button>Search</button></form><span className="result-count">{pagination.total ?? 0} {pagination.total === 1 ? 'property' : 'properties'}</span></div>
+    <div className="feature-toolbar hostels-filterbar"><form className="search-box" onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }}><Search size={16} /><input aria-label="Search properties" placeholder="Search by name, city, or address" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} /><button>Search</button></form>{user?.role === 'ADMIN' && <CheckboxFilter label="Listing status" value={activeStatuses} onChange={(value) => { setPage(1); setActiveStatuses(value); }} options={[{ value: 'true', label: 'Active' }, { value: 'false', label: 'Inactive' }]} />}<span className="result-count">{pagination.total ?? 0} {pagination.total === 1 ? 'property' : 'properties'}</span></div>
     {error && <div className="feature-error" role="alert">{error}<button onClick={load}>Try again</button></div>}
     {loading ? <div className="feature-loading">Loading properties…</div> : items.length ? <div className="hostel-grid">{items.map((hostel) => <article className="hostel-card" key={hostel._id}><div className="hostel-art"><span><Building2 size={24} /></span><small>{hostel.accommodationPolicy.replace('_', ' ')}</small></div><div className="hostel-card-body"><div className="hostel-city"><MapPin size={13} />{hostel.city}</div><h2>{hostel.name}</h2><p>{hostel.address}</p>{hostel.description && <p className="hostel-description">{hostel.description}</p>}<div className="hostel-card-footer"><span><Users size={14} />{hostel.availableBeds} beds available</span><Link to={`/hostels/${hostel._id}`} aria-label={`View ${hostel.name}`}><ArrowRight size={17} /></Link></div></div></article>)}</div> : !error && <div className="feature-empty"><span className="empty-icon"><Building2 size={20} /></span><h2>{user?.role === 'TENANT' ? 'No available properties found' : user?.role === 'ADMIN' ? 'No properties yet' : 'No properties assigned'}</h2><p>{user?.role === 'TENANT' ? 'Try another search later, or contact the property owner directly.' : user?.role === 'ADMIN' ? 'Create a property and assign it to an owner to set up inventory.' : 'An administrator must assign a property to your account before it appears here.'}</p>{canManage && <button className="button button-primary" onClick={() => { setFormError(''); setDialogOpen(true); }}><Plus size={16} />Create a property</button>}</div>}
     {!loading && <Pagination page={page} pages={pagination.pages || 1} total={pagination.total} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={(size) => { setPage(1); setPageSize(size); }} />}

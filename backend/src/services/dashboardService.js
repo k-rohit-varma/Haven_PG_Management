@@ -9,7 +9,9 @@ const dayInKolkata = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asi
 const dateFromDay = (day) => new Date(`${day}T00:00:00+05:30`);
 
 export async function ownerDashboard(user, query = {}) {
-  const hostels = await Hostel.find({ ...(user.role === 'OWNER' ? { ownerId: user._id, isBlocked: { $ne: true } } : {}), isDeleted: false }).select('_id isActive').lean();
+  const availableHostels = await Hostel.find({ ...(user.role === 'OWNER' ? { ownerId: user._id, isBlocked: { $ne: true } } : {}), isDeleted: false }).select('_id name city isActive').lean();
+  const selectedSet = query.hostelIds ? new Set(query.hostelIds.map(String)) : null;
+  const hostels = selectedSet ? availableHostels.filter((hostel) => selectedSet.has(String(hostel._id))) : availableHostels;
   const hostelIds = hostels.map((hostel) => hostel._id);
   const activeHostelIds = hostels.filter((hostel) => hostel.isActive).map((hostel) => hostel._id);
   const activeStayIds = await Stay.distinct('_id', { hostelId: { $in: hostelIds }, status: 'ACTIVE' });
@@ -49,7 +51,7 @@ export async function ownerDashboard(user, query = {}) {
   const totalBeds = rooms.reduce((sum, room) => sum + room.maxCapacity, 0);
   const totalsRow = totals[0] || {};
   return {
-    totalHostels: hostels.length, totalRooms, availableRooms, fullyOccupiedRooms, totalBeds,
+    hostels: availableHostels.map(({ _id, name, city }) => ({ _id, name, city })), overviewHostels: hostels.map(({ _id, name, city }) => ({ _id, name, city })), totalHostels: hostels.length, totalRooms, availableRooms, fullyOccupiedRooms, totalBeds,
     occupiedBeds: occupied, availableBeds: Math.max(0, totalBeds - occupied), sharingSummary: [...sharingSummary.values()].sort((a, b) => a.sharingType - b.sharingType),
     activeTenants: stays,
     selectedMonth, overduePaise: totalsRow.overdue || 0, overdue, recentPayments,

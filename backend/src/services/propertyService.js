@@ -107,7 +107,7 @@ export async function listHostels(user, query) {
   const filter = { isDeleted: false };
   if (user.role === 'OWNER') { filter.ownerId = user._id; filter.isBlocked = { $ne: true }; }
   else if (user.role === 'TENANT') { filter.isActive = true; filter.isBlocked = { $ne: true }; }
-  if (query.active !== undefined && user.role !== 'TENANT') filter.isActive = query.active === 'true';
+  if (query.active !== undefined && user.role !== 'TENANT') filter.isActive = { $in: (Array.isArray(query.active) ? query.active : [query.active]).map((value) => value === true || value === 'true') };
   if (query.city) filter.city = new RegExp(`^${escapeRegex(query.city)}$`, 'i');
   if (query.search) {
     const pattern = new RegExp(escapeRegex(query.search), 'i');
@@ -132,7 +132,7 @@ export async function listHostels(user, query) {
     ]);
     return {
       items: tenantItems.map((item) => ({ ...publicHostel(item), ...(inventory.get(String(item._id)) || { availableBeds: 0, activeRooms: 0 }) })),
-      pagination: { page: query.page, limit: query.limit, total: tenantTotal, pages: Math.ceil(tenantTotal / query.limit) },
+      pagination: { page: query.page, limit: query.limit, total: tenantTotal, pages: query.limit === 0 ? 1 : Math.ceil(tenantTotal / query.limit) },
     };
   }
   const [items, total] = await Promise.all([
@@ -152,7 +152,7 @@ export async function listHostels(user, query) {
   }
   return {
     items: items.map((item) => ({ ...item, availableBeds: availableByHostel.get(String(item._id)) || 0, activeRooms: inventoryByHostel.get(String(item._id)) || 0 })),
-    pagination: { page: query.page, limit: query.limit, total, pages: Math.ceil(total / query.limit) },
+    pagination: { page: query.page, limit: query.limit, total, pages: query.limit === 0 ? 1 : Math.ceil(total / query.limit) },
   };
 }
 
@@ -256,10 +256,10 @@ export async function listRooms(user, hostelId, query) {
     match.isActive = true;
     match.genderEligibility = { $in: ['ANY', ...(user.gender === 'MALE' || user.gender === 'FEMALE' ? [user.gender] : [])] };
   }
-  else if (query.active !== undefined) match.isActive = query.active === 'true';
+  else if (query.active !== undefined) match.isActive = { $in: (Array.isArray(query.active) ? query.active : [query.active]).map((value) => value === true || value === 'true') };
   if (query.search) match.identifier = { $regex: escapeRegex(query.search), $options: 'i' };
-  if (query.genderEligibility) match.genderEligibility = query.genderEligibility;
-  if (query.sharingType !== undefined) match.sharingType = query.sharingType;
+  if (query.genderEligibility) match.genderEligibility = { $in: Array.isArray(query.genderEligibility) ? query.genderEligibility : [query.genderEligibility] };
+  if (query.sharingType !== undefined) match.sharingType = { $in: Array.isArray(query.sharingType) ? query.sharingType : [query.sharingType] };
   if (query.minCapacity !== undefined || query.maxCapacity !== undefined) match.maxCapacity = { ...(query.minCapacity !== undefined ? { $gte: query.minCapacity } : {}), ...(query.maxCapacity !== undefined ? { $lte: query.maxCapacity } : {}) };
   if (query.minRentPaise !== undefined || query.maxRentPaise !== undefined) match.defaultRentPaise = { ...(query.minRentPaise !== undefined ? { $gte: query.minRentPaise } : {}), ...(query.maxRentPaise !== undefined ? { $lte: query.maxRentPaise } : {}) };
   const sort = {
@@ -267,10 +267,11 @@ export async function listRooms(user, hostelId, query) {
     rent_asc: { defaultRentPaise: 1, identifier: 1, _id: 1 }, rent_desc: { defaultRentPaise: -1, identifier: 1, _id: 1 },
     available_desc: { availableBeds: -1, identifier: 1, _id: 1 }, occupancy_desc: { occupancy: -1, identifier: 1, _id: 1 }, created_desc: { createdAt: -1, _id: 1 },
   }[query.sortBy || 'identifier_asc'];
-  const availabilityMatch = query.availability === 'AVAILABLE' ? { isActive: true, availableBeds: { $gt: 0 } }
-    : query.availability === 'PARTIAL' ? { isActive: true, $expr: { $and: [{ $gt: ['$occupancy', 0] }, { $lt: ['$occupancy', '$maxCapacity'] }] } }
-      : query.availability === 'FULL' ? { isActive: true, $expr: { $gte: ['$occupancy', '$maxCapacity'] } }
-        : query.availability === 'INACTIVE' ? { isActive: false } : null;
+  const availabilityValues = query.availability ? (Array.isArray(query.availability) ? query.availability : [query.availability]) : [];
+  const availabilityMatch = availabilityValues.length ? { $or: availabilityValues.map((value) => value === 'AVAILABLE' ? { isActive: true, availableBeds: { $gt: 0 } }
+    : value === 'PARTIAL' ? { isActive: true, $expr: { $and: [{ $gt: ['$occupancy', 0] }, { $lt: ['$occupancy', '$maxCapacity'] }] } }
+      : value === 'FULL' ? { isActive: true, $expr: { $gte: ['$occupancy', '$maxCapacity'] } }
+        : { isActive: false }) } : null;
   const pipeline = [
     { $match: match },
     ...activeRoomOccupancyStages(),
@@ -278,7 +279,7 @@ export async function listRooms(user, hostelId, query) {
     ...(query.minAvailableBeds !== undefined ? [{ $match: { availableBeds: { $gte: query.minAvailableBeds } } }] : []),
     ...(availabilityMatch ? [{ $match: availabilityMatch }] : []),
     { $facet: {
-      items: [{ $sort: sort }, { $skip: (query.page - 1) * query.limit }, { $limit: query.limit }, { $project: { activeStayCounts: 0 } }],
+      items: [{ $sort: sort }, ...(query.limit === 0 ? [] : [{ $skip: (query.page - 1) * query.limit }, { $limit: query.limit }]), { $project: { activeStayCounts: 0 } }],
       count: [{ $count: 'total' }],
       summary: [{ $match: { isActive: true } }, { $group: { _id: null, count: { $sum: 1 }, occupancy: { $sum: '$occupancy' }, capacity: { $sum: '$maxCapacity' }, available: { $sum: '$availableBeds' } } }],
     } },
@@ -287,7 +288,7 @@ export async function listRooms(user, hostelId, query) {
   const total = result?.count?.[0]?.total || 0;
   const summary = result?.summary?.[0] || { count: 0, occupancy: 0, capacity: 0, available: 0 };
   const items = (result?.items || []).map((room) => user.role === 'TENANT' ? publicRoom(room, room.occupancy) : room);
-  return { items, summary: { count: summary.count, occupied: summary.occupancy, capacity: summary.capacity, available: summary.available }, pagination: { page: query.page, limit: query.limit, total, pages: Math.ceil(total / query.limit) } };
+  return { items, summary: { count: summary.count, occupied: summary.occupancy, capacity: summary.capacity, available: summary.available }, pagination: { page: query.page, limit: query.limit, total, pages: query.limit === 0 ? 1 : Math.ceil(total / query.limit) } };
 }
 
 export async function createRoom(user, hostelId, input) {

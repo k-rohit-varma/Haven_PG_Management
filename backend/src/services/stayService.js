@@ -19,7 +19,7 @@ function inKolkata(date) {
 }
 
 function pageMeta(page, limit, total) {
-  return { page, limit, total, pages: Math.ceil(total / limit) };
+  return { page, limit, total, pages: limit === 0 ? 1 : Math.ceil(total / limit) };
 }
 
 function escapeRegex(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }

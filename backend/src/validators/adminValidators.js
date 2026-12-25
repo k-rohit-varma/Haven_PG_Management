@@ -8,18 +8,18 @@ const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }, 'Enter a valid calendar date.');
-const pagination = { page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(10) };
+const pagination = { page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(0).max(100000).default(10) };
 const boolQuery = z.enum(['true', 'false']).transform((value) => value === 'true').optional();
 
 export const adminUserQuerySchema = z.object({ ...pagination, role: z.enum(['ADMIN', 'OWNER', 'TENANT']).optional(), isActive: boolQuery, isDeleted: boolQuery, includeDeleted: boolQuery, search: z.string().trim().max(100).optional() }).strict();
 export const adminHostelQuerySchema = z.object({ ...pagination, isActive: boolQuery, includeDeleted: boolQuery }).strict();
 export const adminRoomQuerySchema = z.object({
-  ...pagination, hostelId: objectId.optional(), isActive: boolQuery, includeDeleted: boolQuery,
-  search: z.string().trim().max(30).optional(), genderEligibility: z.enum(['ANY', 'MALE', 'FEMALE']).optional(),
-  sharingType: z.coerce.number().int().min(1).max(20).optional(),
+  ...pagination, hostelId: objectId.optional(), hostelIds: z.string().regex(/^[a-f\d,]+$/i).transform((value) => value.split(',')).optional(), isActive: boolQuery, includeDeleted: boolQuery,
+  search: z.string().trim().max(30).optional(), genderEligibility: z.string().regex(/^(ANY|MALE|FEMALE)(,(ANY|MALE|FEMALE))*$/).transform((value) => value.split(',')).optional(),
+  sharingType: z.string().regex(/^\d+(,\d+)*$/).transform((value) => value.split(',').map(Number)).optional(),
   minCapacity: z.coerce.number().int().min(1).max(20).optional(), maxCapacity: z.coerce.number().int().min(1).max(20).optional(),
   minRentPaise: z.coerce.number().int().min(0).max(100000000).optional(), maxRentPaise: z.coerce.number().int().min(0).max(100000000).optional(),
-  minAvailableBeds: z.coerce.number().int().min(0).max(20).optional(), availability: z.enum(['AVAILABLE', 'PARTIAL', 'FULL', 'INACTIVE']).optional(),
+  minAvailableBeds: z.coerce.number().int().min(0).max(20).optional(), availability: z.string().regex(/^(AVAILABLE|PARTIAL|FULL|INACTIVE)(,(AVAILABLE|PARTIAL|FULL|INACTIVE))*$/).transform((value) => value.split(',')).optional(),
   sortBy: z.enum(['identifier_asc', 'identifier_desc', 'rent_asc', 'rent_desc', 'available_desc', 'occupancy_desc', 'created_desc']).default('identifier_asc'),
 }).strict().refine((query) => query.minCapacity === undefined || query.maxCapacity === undefined || query.minCapacity <= query.maxCapacity, { path: ['maxCapacity'], message: 'Maximum capacity must be at least minimum capacity.' }).refine((query) => query.minRentPaise === undefined || query.maxRentPaise === undefined || query.minRentPaise <= query.maxRentPaise, { path: ['maxRentPaise'], message: 'Maximum rent must be at least minimum rent.' });
 export const auditQuerySchema = z.object({ ...pagination, entityType: z.enum(['USER', 'HOSTEL', 'ROOM', 'STAY', 'TENANT_APPLICATION', 'RENT_DUE', 'PAYMENT', 'RENT_CHANGE_REQUEST', 'DEPOSIT_TRANSACTION']).optional(), entityId: objectId.optional(), actorId: objectId.optional(), action: z.string().trim().max(100).optional(), from: z.coerce.date().optional(), to: z.coerce.date().optional() }).strict().refine(({ from, to }) => !from || !to || from <= to, { path: ['to'], message: 'End date must be after start date.' });

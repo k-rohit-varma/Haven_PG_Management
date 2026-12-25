@@ -14,11 +14,11 @@ const phone = z.string().trim().transform((value, ctx) => {
   return normalized;
 });
 const email = z.union([z.literal(''), z.string().trim().email().max(254)]).optional().transform((value) => value ? value.toLowerCase() : undefined);
-const pageFields = { page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(100).default(10) };
+const pageFields = { page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(0).max(100000).default(10) };
 
 export const tenantListQuery = z.object({
-  ...pageFields, search: z.string().trim().max(100).optional(), hostelId: objectId.optional(), roomId: objectId.optional(),
-  status: z.enum(['ACTIVE', 'LEFT', 'NO_STAY']).optional(),
+  ...pageFields, search: z.string().trim().max(100).optional(), hostelId: objectId.optional(), hostelIds: z.string().regex(/^[a-f\d,]+$/i).transform((value) => value.split(',').map((id) => objectId.parse(id))).optional(), roomId: objectId.optional(), roomIds: z.string().regex(/^[a-f\d,]+$/i).transform((value) => value.split(',').map((id) => objectId.parse(id))).optional(),
+  status: z.string().regex(/^(ACTIVE|LEFT|NO_STAY)(,(ACTIVE|LEFT|NO_STAY))*$/).transform((value) => value.split(',')).optional(),
 }).strict();
 export const tenantParams = z.object({ tenantId: objectId }).strict();
 export const stayParams = z.object({ stayId: objectId }).strict();
