@@ -15,6 +15,7 @@ import { parseLocalDate } from '../validators/stayValidators.js';
 import { env } from '../config/environment.js';
 import { normalizeIndianPhone } from '../utils/phoneNumbers.js';
 import { getOccupancyByRoom } from '../utils/roomOccupancy.js';
+import { logger } from '../utils/logger.js';
 
 const pageMeta = (page, limit, total) => ({ page, limit, total, pages: limit === 0 ? 1 : Math.ceil(total / limit) });
 const inKolkata = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
@@ -153,6 +154,30 @@ export async function listAuditLogs(query) {
     AuditLog.countDocuments(filter),
   ]);
   return { items, pagination: pageMeta(query.page, query.limit, total) };
+}
+
+export async function permanentlyDeleteAuditLogs(admin, requestId = '') {
+  if (admin.role !== 'ADMIN') throw new AppError(403, 'Only an administrator can permanently delete audit logs.', 'FORBIDDEN');
+  const result = await AuditLog.deleteMany({});
+  logger.warn({ event: 'audit_logs_permanently_deleted', actorId: String(admin._id), requestId, deletedCount: result.deletedCount || 0 });
+  return { deletedCount: result.deletedCount || 0 };
+}
+
+export async function permanentlyDeleteOldestAuditLogs(admin, count, requestId = '') {
+  if (admin.role !== 'ADMIN') throw new AppError(403, 'Only an administrator can permanently delete audit logs.', 'FORBIDDEN');
+  const oldest = await AuditLog.find({}).sort({ occurredAt: 1, _id: 1 }).limit(count).select('_id').lean();
+  if (!oldest.length) return { deletedCount: 0 };
+  const result = await AuditLog.deleteMany({ _id: { $in: oldest.map((log) => log._id) } });
+  logger.warn({ event: 'oldest_audit_logs_permanently_deleted', actorId: String(admin._id), requestId, requestedCount: count, deletedCount: result.deletedCount || 0 });
+  return { deletedCount: result.deletedCount || 0 };
+}
+
+export async function permanentlyDeleteAuditLog(admin, logId, requestId = '') {
+  if (admin.role !== 'ADMIN') throw new AppError(403, 'Only an administrator can permanently delete audit logs.', 'FORBIDDEN');
+  const deleted = await AuditLog.findByIdAndDelete(logId).select('_id action').lean();
+  if (!deleted) throw new AppError(404, 'Audit log not found.', 'AUDIT_LOG_NOT_FOUND');
+  logger.warn({ event: 'audit_log_permanently_deleted', actorId: String(admin._id), requestId, logId: String(deleted._id), action: deleted.action });
+  return { deletedCount: 1, logId: String(deleted._id) };
 }
 
 async function rejectedAdminAttempt(admin, action, target, before, attempted, reason) {

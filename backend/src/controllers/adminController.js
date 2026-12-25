@@ -15,5 +15,8 @@ export const rooms = asyncHandler(async (req, res) => res.json({ success: true, 
 export const userStatus = asyncHandler(async (req, res) => res.json({ success: true, data: { user: await service.setUserStatus(req.user, req.params.userId, req.body, req.id) } }));
 export const userRole = asyncHandler(async (req, res) => res.json({ success: true, data: { user: await service.setUserRole(req.user, req.params.userId, req.body, req.id) } }));
 export const auditLogs = asyncHandler(async (req, res) => res.json({ success: true, data: await service.listAuditLogs(req.query) }));
+export const deleteAuditLogs = asyncHandler(async (req, res) => res.json({ success: true, data: await service.permanentlyDeleteAuditLogs(req.user, req.id) }));
+export const deleteOldestAuditLogs = asyncHandler(async (req, res) => res.json({ success: true, data: await service.permanentlyDeleteOldestAuditLogs(req.user, req.query.count, req.id) }));
+export const deleteAuditLog = asyncHandler(async (req, res) => res.json({ success: true, data: await service.permanentlyDeleteAuditLog(req.user, req.params.logId, req.id) }));
 export const restore = asyncHandler(async (req, res) => res.json({ success: true, data: { record: await service.restoreRecord(req.user, req.params.entityType, req.params.entityId, req.body.reason, req.id) } }));
 export const financialCorrection = asyncHandler(async (req, res) => res.json({ success: true, data: { correction: await service.correctStayFinancials(req.user, req.params.stayId, req.body, req.id) } }));

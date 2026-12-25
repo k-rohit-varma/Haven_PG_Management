@@ -3,7 +3,7 @@ import { authenticate, authorize } from '../middleware/authenticate.js';
 import * as admin from '../controllers/adminController.js';
 import * as finance from '../controllers/rentPaymentController.js';
 import { paymentQuerySchema, rentQuerySchema, validate as validateFinance } from '../validators/rentPaymentValidators.js';
-import { adminHostelQuerySchema, adminRoomQuerySchema, adminStayParamsSchema, adminUserParamsSchema, adminUserQuerySchema, auditQuerySchema, createOwnerSchema, financialCorrectionSchema, ownerPasswordSchema, restoreParamsSchema, restoreSchema, userRoleSchema, userStatusSchema, validateAdmin } from '../validators/adminValidators.js';
+import { adminHostelQuerySchema, adminRoomQuerySchema, adminStayParamsSchema, adminUserParamsSchema, adminUserQuerySchema, auditLogDeleteBatchQuerySchema, auditLogParamsSchema, auditQuerySchema, createOwnerSchema, financialCorrectionSchema, ownerPasswordSchema, restoreParamsSchema, restoreSchema, userRoleSchema, userStatusSchema, validateAdmin } from '../validators/adminValidators.js';
 
 const router = Router();
 router.use(authenticate, authorize('ADMIN'));
@@ -19,6 +19,9 @@ router.get('/rooms', validateAdmin(adminRoomQuerySchema, 'query'), admin.rooms);
 router.get('/payments', validateFinance(paymentQuerySchema, 'query'), finance.listPayments);
 router.get('/rent-dues', validateFinance(rentQuerySchema, 'query'), finance.listDues);
 router.get('/audit-logs', validateAdmin(auditQuerySchema, 'query'), admin.auditLogs);
+router.delete('/audit-logs/oldest', validateAdmin(auditLogDeleteBatchQuerySchema, 'query'), admin.deleteOldestAuditLogs);
+router.delete('/audit-logs/:logId', validateAdmin(auditLogParamsSchema, 'params'), admin.deleteAuditLog);
+router.delete('/audit-logs', admin.deleteAuditLogs);
 router.patch('/stays/:stayId/financial-terms', validateAdmin(adminStayParamsSchema, 'params'), validateAdmin(financialCorrectionSchema), admin.financialCorrection);
 router.post('/records/:entityType/:entityId/restore', validateAdmin(restoreParamsSchema, 'params'), validateAdmin(restoreSchema), admin.restore);
 export default router;
