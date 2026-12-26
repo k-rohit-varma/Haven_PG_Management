@@ -15,6 +15,7 @@ const TenantProfilePage = lazy(() => import('./pages/TenantProfilePage.jsx'));
 const AdminOverviewPage = lazy(() => import('./pages/AdminOverviewPage.jsx'));
 const AdminPage = lazy(() => import('./pages/AdminPage.jsx'));
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage.jsx'));
+const HelpPage = lazy(() => import('./pages/HelpPage.jsx'));
 
 function RootRedirect() {
   const { user } = useAuth();
@@ -34,6 +35,7 @@ export default function App() {
       <Route path="/stays" element={<Navigate to="/tenants" replace />} />
       <Route path="/payments" element={<PaymentsPage />} />
       <Route path="/deposits" element={<DepositsPage />} />
+      <Route path="/help" element={<HelpPage />} />
       <Route element={<RequireAuth roles={['ADMIN']} />}>
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/admin/audit" element={<AuditLogPage />} />

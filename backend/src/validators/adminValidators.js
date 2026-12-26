@@ -11,7 +11,7 @@ const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
 const pagination = { page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(0).max(100000).default(10) };
 const boolQuery = z.enum(['true', 'false']).transform((value) => value === 'true').optional();
 
-export const adminUserQuerySchema = z.object({ ...pagination, role: z.enum(['ADMIN', 'OWNER', 'TENANT']).optional(), isActive: boolQuery, isDeleted: boolQuery, includeDeleted: boolQuery, search: z.string().trim().max(100).optional() }).strict();
+export const adminUserQuerySchema = z.object({ ...pagination, role: z.enum(['ADMIN', 'OWNER', 'TENANT']).optional(), roles: z.string().regex(/^(ADMIN|OWNER|TENANT)(,(ADMIN|OWNER|TENANT))*$/).transform((value) => [...new Set(value.split(','))]).optional(), isActive: boolQuery, isDeleted: boolQuery, includeDeleted: boolQuery, search: z.string().trim().max(100).optional() }).strict();
 export const adminHostelQuerySchema = z.object({ ...pagination, isActive: boolQuery, includeDeleted: boolQuery }).strict();
 export const adminRoomQuerySchema = z.object({
   ...pagination, hostelId: objectId.optional(), hostelIds: z.string().regex(/^[a-f\d,]+$/i).transform((value) => value.split(',')).optional(), isActive: boolQuery, includeDeleted: boolQuery,

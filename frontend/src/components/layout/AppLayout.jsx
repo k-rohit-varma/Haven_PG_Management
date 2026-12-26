@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Bell, Building2, ChevronDown, LayoutDashboard, LogOut, Menu, Users, X, Check, Sun, Moon, ClipboardList } from 'lucide-react';
+import { Bell, Building2, ChevronDown, LayoutDashboard, LogOut, Menu, Users, X, Check, Sun, Moon, ClipboardList, CircleHelp } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useAuth } from '../../features/auth/AuthContext.jsx';
 import { useToast } from '../common/ToastContext.jsx';
@@ -31,6 +31,7 @@ export default function AppLayout() {
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState('');
   const notificationsRef = useRef(null);
+  const lastInteractionRef = useRef(Date.now());
   const [theme, setTheme] = useState(() => globalThis.localStorage?.getItem('pg-theme') === 'dark' ? 'dark' : 'light');
   const firstName = user?.name?.split(' ')[0] || 'there';
   const initials = user?.name?.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase() || 'PG';
@@ -40,6 +41,26 @@ export default function AppLayout() {
 
   useEffect(() => {
     api.get('/notifications').then(({ data }) => setUnreadCount(data.data.unreadCount)).catch(() => setUnreadCount(0));
+  }, []);
+
+  useEffect(() => {
+    const markActive = () => { lastInteractionRef.current = Date.now(); };
+    const heartbeat = () => {
+      const recentlyActive = Date.now() - lastInteractionRef.current < 5 * 60 * 1000;
+      if (document.visibilityState === 'visible' && recentlyActive) api.get('/auth/me').catch(() => {});
+    };
+    const timer = setInterval(heartbeat, 60 * 1000);
+    document.addEventListener('pointerdown', markActive);
+    document.addEventListener('keydown', markActive);
+    document.addEventListener('touchstart', markActive, { passive: true });
+    document.addEventListener('visibilitychange', markActive);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('pointerdown', markActive);
+      document.removeEventListener('keydown', markActive);
+      document.removeEventListener('touchstart', markActive);
+      document.removeEventListener('visibilitychange', markActive);
+    };
   }, []);
 
   useEffect(() => {
@@ -69,6 +90,7 @@ export default function AppLayout() {
 
   async function toggleNotifications() {
     const opening = !notificationsOpen;
+    if (opening) setHelpOpen(false);
     setNotificationsOpen(opening);
     if (opening) await loadNotifications();
   }
@@ -89,7 +111,14 @@ export default function AppLayout() {
       <div className="workspace-label">WORKSPACE</div>
       <button className="workspace-switch"><span className="workspace-emoji">⌂</span><span><b>{user?.role === 'ADMIN' ? 'All properties' : 'My properties'}</b><small>{workspaceName}</small></span><ChevronDown size={15} /></button>
       <div className="nav-label">MANAGE</div>
-      <nav className="main-nav">{navigation.map(({ label, to, icon: Icon, count }) => <NavLink key={to} to={to} end={to === '/' || to === '/admin'} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{count && <span className="nav-count">{count}</span>}</NavLink>)}</nav>
+      <nav className="main-nav">
+        {navigation.map(({ label, to, icon: Icon, count }) => (
+          <NavLink key={to} to={to} end={to === '/' || to === '/admin'} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <Icon size={18} strokeWidth={1.8} /><span>{label}</span>{count && <span className="nav-count">{count}</span>}
+          </NavLink>
+        ))}
+      </nav>
+      <NavLink to="/help" onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}><CircleHelp size={18} strokeWidth={1.8} /><span>Help &amp; guide</span></NavLink>
       <div className="sidebar-spacer" />
       <div className="sidebar-bottom"><div className="profile-row"><div className="avatar">{initials}</div><div className="profile-info"><b>{user?.name || 'PG Owner'}</b><small>{user?.phone || user?.email || 'Account'}</small></div><button className="icon-button signout" title="Sign out" onClick={signOut}><LogOut size={17} /></button></div></div>
     </aside>
