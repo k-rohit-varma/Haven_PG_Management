@@ -87,7 +87,7 @@ export default function AdminOverviewPage() {
     : hostels, [hostels, selectedHostelIds]);
   const sharingSummary = roomSummary?.sharingSummary?.length
     ? roomSummary.sharingSummary
-    : selectedHostelIds.length ? [] : (summary.sharingSummary || []);
+    : selectedHostelIds.length ? [] : (summary?.sharingSummary || []);
   const totalBeds = sharingSummary.reduce((total, item) => total + (item.totalCapacity || 0), 0);
   const occupiedBeds = roomSummary?.summary?.occupiedBeds ?? sharingSummary.reduce((total, item) => total + (item.occupiedBeds || 0), 0);
   const availableBeds = roomSummary?.summary?.availableBeds ?? sharingSummary.reduce((total, item) => total + (item.availableBeds || 0), 0);
