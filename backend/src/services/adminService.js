@@ -35,13 +35,14 @@ function logChange(actorId, action, entityType, entityId, reason, before, after,
 }
 
 export async function listUsers(query) {
-  const filter = { ...(query.role ? { role: query.role } : {}), ...(query.isActive !== undefined ? { isActive: query.isActive } : {}), ...(query.isDeleted !== undefined ? { isDeleted: query.isDeleted } : query.includeDeleted ? {} : { isDeleted: false }) };
+  const roles = query.roles || (query.role ? [query.role] : null);
+  const filter = { ...(roles?.length ? { role: { $in: roles } } : {}), ...(query.isActive !== undefined ? { isActive: query.isActive } : {}), ...(query.isDeleted !== undefined ? { isDeleted: query.isDeleted } : query.includeDeleted ? {} : { isDeleted: false }) };
   if (query.search) {
     const pattern = new RegExp(query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     filter.$or = [{ name: pattern }, { email: pattern }, { phone: pattern }];
   }
   const [items, total] = await Promise.all([
-    User.find(filter).select('name email phone role gender isActive isDeleted deletedAt createdAt updatedAt +isSystemAdmin').sort({ createdAt: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
+    User.find(filter).select('name email phone role gender isActive isDeleted deletedAt createdAt updatedAt +isSystemAdmin +lastActiveAt').sort({ createdAt: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean(),
     User.countDocuments(filter),
   ]);
   const configuredPhone = normalizeIndianPhone(env.ADMIN_PHONE || '');

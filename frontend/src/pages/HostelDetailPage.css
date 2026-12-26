@@ -1,0 +1,9 @@
+.room-card-actions .room-delete-action:hover:not(:disabled) {
+  background: #fff0ed;
+  color: #bd5c4f;
+}
+
+.room-card-actions .room-delete-action:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}

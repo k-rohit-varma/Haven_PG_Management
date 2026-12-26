@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BedDouble, Building2, History, MapPin, Pencil, Plus, Users, Search, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, BedDouble, Building2, History, MapPin, Pencil, Plus, Users, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -10,6 +10,7 @@ import { useToast } from '../components/common/ToastContext.jsx';
 import { useDebouncedValue } from '../hooks/useDebouncedValue.js';
 import Pagination from '../components/common/Pagination.jsx';
 import CheckboxFilter from '../components/common/CheckboxFilter.jsx';
+import './HostelDetailPage.css';
 
 const roomSchema = z.object({
   identifier: z.string().trim().min(1, 'Enter a room number.'),
@@ -44,6 +45,7 @@ export default function HostelDetailPage() {
   const [roomFilters, setRoomFilters] = useState({ genderEligibility: null, sharingType: null, availability: null, limit: '10' });
   const [draftRoomFilters, setDraftRoomFilters] = useState({ genderEligibility: null, sharingType: null, availability: null, limit: '10' });
   const [roomsLoading, setRoomsLoading] = useState(true);
+  const [deletingRoomId, setDeletingRoomId] = useState('');
   const [roomsError, setRoomsError] = useState('');
   const roomRequestSequence = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -180,6 +182,19 @@ export default function HostelDetailPage() {
     } catch (requestError) { showToast(getErrorMessage(requestError), 'error'); }
   }
 
+  async function deleteRoom(room) {
+    if (!globalThis.confirm(`Delete Room ${room.identifier}? This removes it from the active room list. Historical records will be preserved. Rooms with current tenants cannot be deleted.`)) return;
+    setDeletingRoomId(room._id);
+    try {
+      await api.delete(`/rooms/${room._id}`, { data: { reason: 'Room deleted by property manager' } });
+      if (rooms.length === 1 && roomPage > 1) setRoomPage((current) => current - 1);
+      else await loadRooms();
+      await load();
+      showToast(`Room ${room.identifier} deleted. Historical records were preserved.`);
+    } catch (requestError) { showToast(getErrorMessage(requestError), 'error'); }
+    finally { setDeletingRoomId(''); }
+  }
+
   if (loading) return <div className="feature-loading">Loading property…</div>;
   if (error || !hostel) return <div className="feature-error" role="alert">{error || 'Property not found.'}<button onClick={load}>Try again</button><Link to="/hostels">Back to properties</Link></div>;
 
@@ -212,7 +227,7 @@ export default function HostelDetailPage() {
     </div>
     <div className="room-results-count">{roomPagination.total} matching {roomPagination.total === 1 ? 'room' : 'rooms'}</div>
     {roomsError && <div className="feature-error" role="alert">{roomsError}<button onClick={loadRooms}>Try again</button></div>}
-    {roomsLoading ? <div className="feature-loading">Loading rooms…</div> : rooms.length ? <div className="room-grid">{rooms.map((room) => <article className="room-card" key={room._id}><div className="room-card-head"><span className="room-icon"><BedDouble size={18} /></span><span className={`room-eligibility eligibility-${room.genderEligibility || 'unknown'}`}>{eligibilityLabel(room.genderEligibility)}</span>{room.isActive === false && <span className="room-eligibility room-inactive">Inactive</span>}{canManage && <span className="room-card-actions"><button aria-label={`Edit room ${room.identifier}`} onClick={() => openEditRoom(room)}><Pencil size={14} /></button><button aria-label={`View room ${room.identifier} history`} onClick={() => showHistory(room)}><History size={14} /></button></span>}</div><h3>Room {room.identifier}</h3><p>{room.sharingType}-sharing · {room.maxCapacity} bed capacity</p><div className="room-card-foot"><span>{room.occupancy} occupied · {room.availableBeds} available</span><b>{money(room.defaultRentPaise)}<small> / bed / month</small></b></div><div className="room-actions"><button className="button button-secondary" onClick={() => showRoomDetails(room)}>Room details</button></div></article>)}</div> : <div className="feature-empty compact-empty"><span className="empty-icon"><BedDouble size={19} /></span><h2>{roomPagination.total ? 'No rooms match these filters' : 'No rooms configured'}</h2><p>{roomPagination.total ? 'Adjust or clear the selected filters.' : 'Add rooms to track capacity and default monthly rent.'}</p>{roomPagination.total > 0 && <button className="button button-secondary" onClick={clearRoomFilters}>Clear filters</button>}</div>}
+    {roomsLoading ? <div className="feature-loading">Loading rooms…</div> : rooms.length ? <div className="room-grid">{rooms.map((room) => <article className="room-card" key={room._id}><div className="room-card-head"><span className="room-icon"><BedDouble size={18} /></span><span className={`room-eligibility eligibility-${room.genderEligibility || 'unknown'}`}>{eligibilityLabel(room.genderEligibility)}</span>{room.isActive === false && <span className="room-eligibility room-inactive">Inactive</span>}{canManage && <span className="room-card-actions"><button aria-label={`Edit room ${room.identifier}`} onClick={() => openEditRoom(room)}><Pencil size={14} /></button><button aria-label={`View room ${room.identifier} history`} onClick={() => showHistory(room)}><History size={14} /></button><button className="room-delete-action" aria-label={`Delete room ${room.identifier}`} title="Delete room" disabled={Boolean(deletingRoomId)} onClick={() => deleteRoom(room)}><Trash2 size={14} /></button></span>}</div><h3>Room {room.identifier}</h3><p>{room.sharingType}-sharing · {room.maxCapacity} bed capacity</p><div className="room-card-foot"><span>{room.occupancy} occupied · {room.availableBeds} available</span><b>{money(room.defaultRentPaise)}<small> / bed / month</small></b></div><div className="room-actions"><button className="button button-secondary" onClick={() => showRoomDetails(room)}>Room details</button></div></article>)}</div> : <div className="feature-empty compact-empty"><span className="empty-icon"><BedDouble size={19} /></span><h2>{roomPagination.total ? 'No rooms match these filters' : 'No rooms configured'}</h2><p>{roomPagination.total ? 'Adjust or clear the selected filters.' : 'Add rooms to track capacity and default monthly rent.'}</p>{roomPagination.total > 0 && <button className="button button-secondary" onClick={clearRoomFilters}>Clear filters</button>}</div>}
     {!roomsLoading && <Pagination page={roomPage} pages={roomPagination.pages || 1} total={roomPagination.total} pageSize={Number(roomFilters.limit)} pageSizes={[10, 20, 50, 0]} onPageChange={setRoomPage} onPageSizeChange={(size) => { const limit = String(size); setRoomPage(1); setDraftRoomFilters((current) => ({ ...current, limit })); setRoomFilters((current) => ({ ...current, limit })); }} />}
     {dialogOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialogOpen(false); }}><section className="form-dialog" role="dialog" aria-modal="true" aria-labelledby="create-room-title"><button className="dialog-close" aria-label="Close dialog" onClick={() => setDialogOpen(false)}>×</button><span className="eyebrow">ROOM INVENTORY</span><h2 id="create-room-title">{editingRoom ? `Edit room ${editingRoom.identifier}` : 'Add a room'}</h2><p>Default rent applies to future stays. Existing agreements are unchanged.</p><form onSubmit={handleSubmit(saveRoom)} className="stacked-form">
       <label>Room number<input {...register('identifier')} placeholder="e.g. 101" />{errors.identifier && <small>{errors.identifier.message}</small>}</label>

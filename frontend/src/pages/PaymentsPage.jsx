@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CreditCard, RotateCw, Users } from 'lucide-react';
+import { CreditCard, Users } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api.js';
 import { useToast } from '../components/common/ToastContext.jsx';
 import Pagination from '../components/common/Pagination.jsx';
@@ -54,7 +54,7 @@ export default function PaymentsPage() {
   return <div className="feature-page payments-page">
     <div className="feature-heading">
       <div><span className="eyebrow">RENT TRACKING</span><h1>Rent & payments</h1><p>Review balances and record payments received from tenants.</p></div>
-      <div className="payment-actions"><button className="button button-secondary" onClick={load}><RotateCw size={14} />Refresh</button><button className="button button-secondary" onClick={reconcile} disabled={reconciling}>{reconciling ? 'Checking…' : 'Reconcile dues'}</button></div>
+      <div className="payment-actions"><button className="button button-secondary" onClick={reconcile} disabled={reconciling}>{reconciling ? 'Checking…' : 'Reconcile dues'}</button></div>
     </div>
     <div className="feature-toolbar payments-filterbar">
       <label className="search-box"><input aria-label="Search tenant payments" placeholder="Search tenant name" value={draftFilters.search} onChange={(event) => setDraftFilters({ ...draftFilters, search: event.target.value })} /></label>

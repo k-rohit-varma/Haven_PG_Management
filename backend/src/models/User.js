@@ -11,6 +11,7 @@ const userSchema = new mongoose.Schema({
   isSystemAdmin: { type: Boolean, default: false, select: false },
   gender: { type: String, enum: ['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY'], default: 'PREFER_NOT_TO_SAY' },
   isActive: { type: Boolean, default: true },
+  lastActiveAt: { type: Date, default: null, select: false },
   isDeleted: { type: Boolean, default: false, index: true },
   activeStayLockVersion: { type: Number, default: 0, select: false },
   tenantDocument: { type: new mongoose.Schema({
