@@ -9,7 +9,7 @@ const dayInKolkata = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asi
 const dateFromDay = (day) => new Date(`${day}T00:00:00+05:30`);
 
 export async function ownerDashboard(user, query = {}) {
-  const availableHostels = await Hostel.find({ ...(user.role === 'OWNER' ? { ownerId: user._id, isBlocked: { $ne: true } } : {}), isDeleted: false }).select('_id name city isActive').lean();
+  const availableHostels = await Hostel.find({ ...(user.role === 'OWNER' ? { $or: [{ ownerId: user._id }, { ownerIds: user._id }], isBlocked: { $ne: true } } : {}), isDeleted: false }).select('_id name city isActive').lean();
   const selectedSet = query.hostelIds ? new Set(query.hostelIds.map(String)) : null;
   const hostels = selectedSet ? availableHostels.filter((hostel) => selectedSet.has(String(hostel._id))) : availableHostels;
   const hostelIds = hostels.map((hostel) => hostel._id);

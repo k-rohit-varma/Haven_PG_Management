@@ -76,7 +76,7 @@ export async function changeOwnerPassword(admin, userId, input, requestId = '') 
 export async function listHostels(query) {
   const filter = { ...(query.isActive !== undefined ? { isActive: query.isActive } : {}), ...(query.includeDeleted ? {} : { isDeleted: false }) };
   const [items, total] = await Promise.all([
-    Hostel.find(filter).sort({ createdAt: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).populate('ownerId', 'name email').lean(),
+    Hostel.find(filter).sort({ createdAt: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).populate('ownerId', 'name email').populate('ownerIds', 'name email').lean(),
     Hostel.countDocuments(filter),
   ]);
   return { items, pagination: pageMeta(query.page, query.limit, total) };
@@ -209,7 +209,7 @@ export async function setUserRole(admin, userId, input, requestId = '') {
       const usableAdmins = await User.countDocuments({ role: 'ADMIN', isActive: true, isDeleted: false }).session(session);
       if (usableAdmins <= 1) return reject('At least one active administrator account must remain.', 'LAST_ADMIN');
     }
-    if (user.role === 'OWNER' && input.role !== 'OWNER' && await Hostel.exists({ ownerId: user._id, isDeleted: false }).session(session)) {
+    if (user.role === 'OWNER' && input.role !== 'OWNER' && await Hostel.exists({ $or: [{ ownerId: user._id }, { ownerIds: user._id }], isDeleted: false }).session(session)) {
       return reject('This owner manages hostels. Transfer or close those resources before changing the role.', 'OWNER_HAS_PROPERTIES');
     }
     if (user.role === 'TENANT' && input.role !== 'TENANT' && (await Stay.exists({ tenantId: user._id, status: 'ACTIVE' }).session(session) || await TenantApplication.exists({ tenantId: user._id, status: 'PENDING' }).session(session))) {

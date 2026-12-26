@@ -31,7 +31,7 @@ async function requireTenantAccess(user, tenantId) {
   const tenant = await User.findOne({ _id: tenantId, role: 'TENANT', isDeleted: false }).select('_id');
   if (!tenant) throw new AppError(404, 'Tenant not found.', 'TENANT_NOT_FOUND');
   if (user.role === 'OWNER') {
-    const hostels = await Hostel.find({ ownerId: user._id, isDeleted: false, isBlocked: { $ne: true } }).select('_id').lean();
+    const hostels = await Hostel.find({ $or: [{ ownerId: user._id }, { ownerIds: user._id }], isDeleted: false, isBlocked: { $ne: true } }).select('_id').lean();
     if (!await Stay.exists({ tenantId, hostelId: { $in: hostels.map((hostel) => hostel._id) } })) throw new AppError(404, 'Tenant not found.', 'TENANT_NOT_FOUND');
   }
 }

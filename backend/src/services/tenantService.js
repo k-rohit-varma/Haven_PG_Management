@@ -16,7 +16,7 @@ import { ACTIVE_STAY_STATUS, getRoomOccupancy } from '../utils/roomOccupancy.js'
 import { parseLocalDate } from '../validators/stayValidators.js';
 import { logger } from '../utils/logger.js';
 
-const ownerScope = (user) => user.role === 'OWNER' ? { ownerId: user._id } : {};
+const ownerScope = (user) => user.role === 'OWNER' ? { $or: [{ ownerId: user._id }, { ownerIds: user._id }] } : {};
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const pageMeta = (page, limit, total) => ({ page, limit, total, pages: limit === 0 ? 1 : Math.ceil(total / limit) });
 

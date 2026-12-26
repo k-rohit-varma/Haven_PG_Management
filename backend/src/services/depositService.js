@@ -6,7 +6,7 @@ import { Hostel } from '../models/Hostel.js';
 import { Stay } from '../models/Stay.js';
 import { parseLocalDate } from '../validators/stayValidators.js';
 
-const ownerScope = (user) => user.role === 'OWNER' ? { ownerId: user._id } : {};
+const ownerScope = (user) => user.role === 'OWNER' ? { $or: [{ ownerId: user._id }, { ownerIds: user._id }] } : {};
 const inKolkata = (date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 const incoming = new Set(['RECEIVED', 'ADJUSTMENT_CREDIT']);
 
