@@ -1,0 +1,19 @@
+.nav-count.audit-count {
+  width: 19px;
+  height: 19px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  background: #d94f49;
+  color: #fff;
+  font-size: 9px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="dark"] .nav-count.audit-count {
+  background: #dc625d;
+  color: #fff;
+}
