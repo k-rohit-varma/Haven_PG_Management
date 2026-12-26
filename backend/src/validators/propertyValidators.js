@@ -15,7 +15,8 @@ const hostelFields = {
 };
 
 export const createHostelSchema = z.object({ ...hostelFields, ownerId: z.string().regex(/^[a-f\d]{24}$/i).optional() }).strict();
-export const assignHostelOwnerSchema = z.object({ ownerId: z.string().regex(/^[a-f\d]{24}$/i) }).strict();
+const objectId = z.string().regex(/^[a-f\d]{24}$/i);
+export const assignHostelOwnerSchema = z.object({ ownerId: objectId.optional(), ownerIds: z.array(objectId).min(1).max(100).optional() }).strict().refine((value) => value.ownerIds?.length || value.ownerId, 'Select at least one active owner.').transform((value) => ({ ownerIds: [...new Set(value.ownerIds || [value.ownerId])] }));
 export const updateHostelSchema = z.object({
   name: hostelFields.name.optional(), description: z.string().trim().max(2000).optional(),
   address: hostelFields.address.optional(), city: hostelFields.city.optional(),

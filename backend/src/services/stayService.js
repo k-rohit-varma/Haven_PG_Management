@@ -9,7 +9,7 @@ import { parseLocalDate } from '../validators/stayValidators.js';
 import { currentRentPaise } from '../utils/rentTerms.js';
 
 function ownerScope(user) {
-  return user.role === 'OWNER' ? { ownerId: user._id } : {};
+  return user.role === 'OWNER' ? { $or: [{ ownerId: user._id }, { ownerIds: user._id }] } : {};
 }
 
 function inKolkata(date) {
@@ -121,7 +121,7 @@ export async function listHostelStays(user, hostelId, query) {
 export async function listTenantStays(user, tenantId, query) {
   const tenant = await User.findOne({ _id: tenantId, role: 'TENANT' }).select('_id');
   if (!tenant) throw new AppError(404, 'Tenant not found.', 'TENANT_NOT_FOUND');
-  const scopeHostels = user.role === 'ADMIN' ? null : await Hostel.find({ ownerId: user._id, isBlocked: { $ne: true } }).select('_id').lean();
+  const scopeHostels = user.role === 'ADMIN' ? null : await Hostel.find({ ...ownerScope(user), isBlocked: { $ne: true } }).select('_id').lean();
   const filter = { tenantId, ...(query.status ? { status: query.status } : {}), ...(scopeHostels ? { hostelId: { $in: scopeHostels.map((hostel) => hostel._id) } } : {}) };
   const [items, total] = await Promise.all([
     Stay.find(filter).sort({ moveInDate: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).populate('hostelId', 'name city address').populate('roomId', 'identifier sharingType').lean(),

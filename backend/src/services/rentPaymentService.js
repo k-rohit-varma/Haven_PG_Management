@@ -12,7 +12,7 @@ import { dayInKolkata } from '../utils/dateOnly.js';
 import { logger } from '../utils/logger.js';
 import { parseLocalDate } from '../validators/stayValidators.js';
 
-const ownerScope = (user) => user.role === 'OWNER' ? { ownerId: user._id } : {};
+const ownerScope = (user) => user.role === 'OWNER' ? { $or: [{ ownerId: user._id }, { ownerIds: user._id }] } : {};
 const dateFromDay = (day) => parseLocalDate(day);
 const pageMeta = (page, limit, total) => ({ page, limit, total, pages: limit === 0 ? 1 : Math.ceil(total / limit) });
 
@@ -97,7 +97,7 @@ export async function generateRentDues(now = new Date(), hostelIds = null) {
 export async function reconcileRentDues(user) {
   if (!['OWNER', 'ADMIN'].includes(user.role)) throw new AppError(403, 'Only an owner or admin can reconcile rent dues.', 'FORBIDDEN');
   if (user.role === 'ADMIN') return generateRentDues();
-  const hostels = await Hostel.find({ ownerId: user._id, isDeleted: false, isBlocked: { $ne: true } }).select('_id').lean();
+  const hostels = await Hostel.find({ ...ownerScope(user), isDeleted: false, isBlocked: { $ne: true } }).select('_id').lean();
   return generateRentDues(new Date(), hostels.map(({ _id }) => _id));
 }
 
@@ -138,7 +138,7 @@ export async function listRentDues(user, query) {
 
 export async function getRentDue(user, rentDueId) {
   const due = await RentDue.findById(rentDueId).populate('tenantId', 'name email').populate('stayId', 'agreedMonthlyRentPaise moveInDate').populate('hostelId', 'name city').populate('roomId', 'identifier').lean();
-  if (!due || (user.role === 'OWNER' && !await Hostel.exists({ _id: due.hostelId?._id || due.hostelId, ownerId: user._id }))) throw new AppError(404, 'Rent due not found.', 'RENT_DUE_NOT_FOUND');
+  if (!due || (user.role === 'OWNER' && !await Hostel.exists({ _id: due.hostelId?._id || due.hostelId, ...ownerScope(user) }))) throw new AppError(404, 'Rent due not found.', 'RENT_DUE_NOT_FOUND');
   if (!await Stay.exists({ _id: due.stayId?._id || due.stayId, status: 'ACTIVE' })) throw new AppError(404, 'Rent due not found.', 'RENT_DUE_NOT_FOUND');
   if (user.role !== 'ADMIN' && await Hostel.exists({ _id: due.hostelId?._id || due.hostelId, isBlocked: true })) throw new AppError(423, 'This hostel is blocked. Rent records are temporarily unavailable.', 'HOSTEL_BLOCKED');
   return { ...due, outstandingPaise: Math.max(0, due.amountDuePaise - due.amountSettledPaise) };
@@ -252,7 +252,7 @@ export async function listPayments(user, query) {
 export async function getPayment(user, paymentId) {
   const payment = await Payment.findById(paymentId).lean();
   if (!payment) throw new AppError(404, 'Payment request not found.', 'PAYMENT_NOT_FOUND');
-  if (user.role === 'OWNER' && !await Hostel.exists({ _id: payment.hostelId, ownerId: user._id })) throw new AppError(404, 'Payment request not found.', 'PAYMENT_NOT_FOUND');
+  if (user.role === 'OWNER' && !await Hostel.exists({ _id: payment.hostelId, ...ownerScope(user) })) throw new AppError(404, 'Payment request not found.', 'PAYMENT_NOT_FOUND');
   if (user.role !== 'ADMIN' && await Hostel.exists({ _id: payment.hostelId, isBlocked: true })) throw new AppError(423, 'This hostel is blocked. Payment records are temporarily unavailable.', 'HOSTEL_BLOCKED');
   return payment;
 }

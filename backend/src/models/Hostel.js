@@ -10,6 +10,7 @@ const hostelSchema = new mongoose.Schema({
   accommodationPolicy: { type: String, enum: ['MIXED', 'MALE_ONLY', 'FEMALE_ONLY'], required: true },
   contactPhone: { type: String, trim: true, maxlength: 30, default: '' },
   ownerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  ownerIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: [], index: true },
   isActive: { type: Boolean, default: true, index: true },
   isBlocked: { type: Boolean, default: false, index: true },
   blockedAt: { type: Date, default: null },

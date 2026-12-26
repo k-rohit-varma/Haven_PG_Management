@@ -11,7 +11,7 @@ const ownerFeatures = [
 
 const adminFeatures = [
   { title: 'System overview', icon: LayoutDashboard, description: 'See system-wide property, occupancy, rent, and payment information.', steps: ['Select properties to narrow the summary.', 'Review system capacity and urgent rent information.', 'Use the lists below the summary to inspect overdue dues and payments.'] },
-  { title: 'Admin workspace', icon: Building2, description: 'Manage accounts and make supported system corrections.', steps: ['Use the Users tab to create owners and manage accounts.', 'Use Properties to review hostels and rooms.', 'Use Corrections for approved stay financial adjustments.'] },
+  { title: 'Admin workspace', icon: Building2, description: 'Manage accounts and make supported system corrections.', steps: ['Use the Users tab to create owners and manage accounts.', 'Use Properties to review hostels and rooms, and assign one or more active owners to a hostel.', 'Use Corrections for approved stay financial adjustments.'] },
   { title: 'Properties, tenants, and payments', icon: Users, description: 'The everyday management pages are available to admins too.', steps: ['Review properties and room capacity.', 'Find tenant profiles and their stay history.', 'Review rent periods and recorded payments.'] },
   { title: 'Audit logs', icon: FileText, description: 'Review administrative and business actions.', steps: ['Filter records by action, entity, actor, or date.', 'Open a record to inspect its recorded values.', 'Individual and bulk log deletion is permanent and available only to admins.'] },
 ];

@@ -23,7 +23,7 @@ function escapeRegex(value) {
 }
 
 function ownerScope(user) {
-  return user.role === 'OWNER' ? { ownerId: user._id } : {};
+  return user.role === 'OWNER' ? { $or: [{ ownerId: user._id }, { ownerIds: user._id }] } : {};
 }
 
 async function requireHostel(user, hostelId, { includeDeleted = false } = {}) {
@@ -105,13 +105,15 @@ async function withTransaction(work) {
 
 export async function listHostels(user, query) {
   const filter = { isDeleted: false };
-  if (user.role === 'OWNER') { filter.ownerId = user._id; filter.isBlocked = { $ne: true }; }
+  if (user.role === 'OWNER') { filter.$and = [ownerScope(user)]; filter.isBlocked = { $ne: true }; }
   else if (user.role === 'TENANT') { filter.isActive = true; filter.isBlocked = { $ne: true }; }
   if (query.active !== undefined && user.role !== 'TENANT') filter.isActive = { $in: (Array.isArray(query.active) ? query.active : [query.active]).map((value) => value === true || value === 'true') };
   if (query.city) filter.city = new RegExp(`^${escapeRegex(query.city)}$`, 'i');
   if (query.search) {
     const pattern = new RegExp(escapeRegex(query.search), 'i');
-    filter.$or = [{ name: pattern }, { city: pattern }, { address: pattern }];
+    const searchFilter = { $or: [{ name: pattern }, { city: pattern }, { address: pattern }] };
+    if (filter.$and) filter.$and.push(searchFilter);
+    else Object.assign(filter, searchFilter);
   }
 
   const skip = (query.page - 1) * query.limit;
@@ -175,25 +177,28 @@ export async function createHostel(user, input) {
   return withTransaction(async (session) => {
     const owner = await User.findOne({ _id: ownerId, role: 'OWNER', isActive: true, isDeleted: false }).select('_id').session(session);
     if (!owner) throw new AppError(422, 'Choose an active OWNER account.', 'INVALID_HOSTEL_OWNER');
-    const [hostel] = await Hostel.create([{ ...pick(input, ['name', 'description', 'address', 'city', 'facilities', 'images', 'accommodationPolicy', 'contactPhone']), ownerId: owner._id }], { session });
+    const [hostel] = await Hostel.create([{ ...pick(input, ['name', 'description', 'address', 'city', 'facilities', 'images', 'accommodationPolicy', 'contactPhone']), ownerId: owner._id, ownerIds: [owner._id] }], { session });
     await AuditLog.create([{ actorId: user._id, action: 'HOSTEL_CREATED', entityType: 'HOSTEL', entityId: hostel._id, reason: 'Hostel created', before: null, after: { name: hostel.name, city: hostel.city, accommodationPolicy: hostel.accommodationPolicy } }], { session });
     return hostel;
   });
 }
 
-export async function assignHostelOwner(actor, hostelId, ownerId) {
+export async function assignHostelOwners(actor, hostelId, ownerIds) {
   if (actor.role !== 'ADMIN') throw new AppError(403, 'Only administrators can assign hostel owners.', 'FORBIDDEN');
   return withTransaction(async (session) => {
     const hostel = await Hostel.findOne({ _id: hostelId, isDeleted: false }).session(session);
     if (!hostel) throw new AppError(404, 'Hostel not found.', 'HOSTEL_NOT_FOUND');
-    const nextOwner = await User.findOne({ _id: ownerId, role: 'OWNER', isActive: true, isDeleted: false }).select('_id name').session(session);
-    if (!nextOwner) throw new AppError(422, 'Choose an active OWNER account.', 'INVALID_HOSTEL_OWNER');
-    if (String(hostel.ownerId) === String(nextOwner._id)) return hostel;
-    const previousOwnerId = hostel.ownerId;
-    const updated = await Hostel.findOneAndUpdate({ _id: hostel._id, ownerId: previousOwnerId, __v: hostel.__v }, { $set: { ownerId: nextOwner._id }, $inc: { __v: 1 } }, { new: true, session });
+    const nextOwners = await User.find({ _id: { $in: ownerIds }, role: 'OWNER', isActive: true, isDeleted: false }).select('_id name').session(session);
+    if (nextOwners.length !== ownerIds.length) throw new AppError(422, 'Choose active OWNER accounts only.', 'INVALID_HOSTEL_OWNER');
+    const ownersById = new Map(nextOwners.map((owner) => [String(owner._id), owner]));
+    const orderedOwners = ownerIds.map((id) => ownersById.get(String(id)));
+    const previousOwnerIds = hostel.ownerIds?.length ? hostel.ownerIds.map(String) : [String(hostel.ownerId)];
+    const nextOwnerIds = ownerIds.map(String);
+    if (previousOwnerIds.length === nextOwnerIds.length && previousOwnerIds.every((id) => nextOwnerIds.includes(id))) return hostel;
+    const updated = await Hostel.findOneAndUpdate({ _id: hostel._id, __v: hostel.__v }, { $set: { ownerId: orderedOwners[0]._id, ownerIds: orderedOwners.map(({ _id }) => _id) }, $inc: { __v: 1 } }, { new: true, session });
     if (!updated) throw new AppError(409, 'The hostel changed while you were assigning its owner. Refresh and retry.', 'CONCURRENT_UPDATE');
-    await AuditLog.create([{ actorId: actor._id, action: 'HOSTEL_OWNER_ASSIGNED', entityType: 'HOSTEL', entityId: hostel._id, reason: 'Hostel owner reassigned', before: { ownerId: previousOwnerId }, after: { ownerId: nextOwner._id } }], { session });
-    const recipients = [...new Set([String(previousOwnerId), String(nextOwner._id)])];
+    await AuditLog.create([{ actorId: actor._id, action: 'HOSTEL_OWNERS_ASSIGNED', entityType: 'HOSTEL', entityId: hostel._id, reason: 'Hostel owners updated', before: { ownerIds: previousOwnerIds }, after: { ownerIds: nextOwnerIds } }], { session });
+    const recipients = [...new Set([...previousOwnerIds, ...nextOwnerIds])];
     await Promise.all(recipients.map((recipientId) => notifyOnce({ recipientId, type: 'HOSTEL_OWNERSHIP', title: 'Hostel ownership updated', message: `Ownership for ${hostel.name} has been updated.`, destination: '/hostels', relatedEntityId: hostel._id, eventKey: `hostel-owner:${hostel._id}:${updated.__v}:${recipientId}` }, session)));
     return updated;
   });
